@@ -12,6 +12,8 @@ from datetime import datetime
 from typing import Dict, Any, Optional, Tuple
 import requests
 
+from src.utils.text_utils import get_violation_vietnamese_label
+
 logger = logging.getLogger("Notifier")
 
 # Cấu hình cài đặt thông báo (mặc định đọc từ configs/settings.json)
@@ -232,32 +234,35 @@ async def send_violation_alert(
     if notify_list and violation_type not in notify_list:
         return
 
-    # Tên tiếng Việt hiển thị
-    labels_map = {
-        "no-helmet": "🚨 KHÔNG ĐỘI MŨ BẢO HỘ",
-        "no-vest": "🚨 KHÔNG MẶC ÁO PHẢN QUANG",
-        "no-gloves": "⚠️ KHÔNG ĐEO GĂNG TAY",
-        "no-boots": "⚠️ KHÔNG ĐI ỦNG BẢO HỘ",
-        "no-goggles": "⚠️ KHÔNG ĐEO KÍNH BẢO HỘ",
-        "fall_detected": "🚨🚨 KHẨN CẤP: PHÁT HIỆN CÔNG NHÂN TÉ NGÃ / BẤT ĐỘNG",
-        "zone_intrusion": "🚨 XÂM NHẬP VÙNG NGUY HIỂM / HỐ MÓNG",
-        "on_scaffold_no_harness": "🚨 NGUY CƠ TỬ VONG: TRÊN GIÀN GIÁO KHÔNG CÓ DÂY ĐAI AN TOÀN",
-        "on_scaffold_unhooked": "⚠️ NGUY HIỂM: TRÊN GIÀN GIÁO CHƯA MÓC CHỐT NEO",
-        "tool_drop_hazard": "⚠️ NGUY CƠ: DỤNG CỤ LAO ĐỘNG SÁT MÉP SÀN / RƠI TỰ DO",
-    }
-    violation_title = labels_map.get(violation_type, f"🚨 VI PHẠM: {violation_type.upper()}")
+    # Phân loại tiêu đề thông báo trực quan theo tính chất sự cố
+    vn_label = get_violation_vietnamese_label(violation_type)
+    low_label = vn_label.lower()
+
+    if any(k in low_label for k in ["nguy cơ", "tiếp cận", "điểm mù", "cắt ngang", "dưới vật", "chưa chốt", "chưa móc"]):
+        header_text = "🟠 <b>CẢNH BÁO NGUY CƠ AN TOÀN LAO ĐỘNG</b>"
+        action_note = "👉 <i>Cảnh báo rủi ro tương tác! Điều tiết giao thông hoặc cảnh giới công trường ngay!</i>"
+        violation_title = f"⚠️ [NGUY CƠ] {vn_label.upper()}"
+    elif any(k in low_label for k in ["găng tay", "ủng", "kính"]):
+        header_text = "🔵 <b>NHẮC NHỞ TRANG BỊ BẢO HỘ</b>"
+        action_note = "👉 <i>Vui lòng nhắc nhở công nhân trang bị đầy đủ PPE bổ trợ!</i>"
+        violation_title = f"ℹ️ [NHẮC NHỞ] {vn_label.upper()}"
+    else:
+        header_text = "🔴 <b>PHÁT HIỆN VI PHẠM QUY ĐỊNH AN TOÀN</b>"
+        action_note = "👉 <i>Yêu cầu dừng thao tác ngay lập tức và chấn chỉnh an toàn lao động!</i>"
+        violation_title = f"🚨 [VI PHẠM] {vn_label.upper()}"
+
     track_str = f"\n🔹 <b>Đối tượng:</b> #{track_id}" if track_id is not None else ""
     time_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
 
     message = (
-        "⚠️ <b>CẢNH BÁO AN TOÀN LAO ĐỘNG</b>\n"
+        f"{header_text}\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"📌 <b>Hành vi:</b> {violation_title}\n"
+        f"📌 <b>Nội dung:</b> {violation_title}\n"
         f"🎯 <b>Độ tin cậy:</b> <code>{confidence * 100:.1f}%</code>{track_str}\n"
         f"⏰ <b>Thời gian:</b> <code>{time_str}</code>\n"
         "🏢 <b>Hệ thống:</b> AI Safety Monitor (YOLO11s)\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
-        "👉 <i>Vui lòng kiểm tra và nhắc nhở nhân sự tại công trường!</i>"
+        f"{action_note}"
     )
 
     # Chạy gửi thông báo trong thread riêng để không block asyncio event loop

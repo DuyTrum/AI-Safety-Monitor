@@ -141,7 +141,8 @@ python scripts/download_sample_videos.py --list
 # Tải thêm video thực tế từ YouTube hoặc nguồn mở bằng yt-dlp:
 python scripts/download_sample_videos.py --url <URL_VIDEO> --name custom_cctv.mp4
 ```
-> 📄 Xem chi tiết **Quy trình kiểm thử 12 tính năng chuẩn ISO/IEC/IEEE 29119 & QCVN 18:2021/BXD** tại: [`QUY_TRINH_KIEM_THU_TOAN_BO_CHUC_NANG.md`](QUY_TRINH_KIEM_THU_TOAN_BO_CHUC_NANG.md).
+> 📄 Xem chi tiết **Quy trình kiểm thử 12 tính năng chuẩn ISO/IEC/IEEE 29119 & QCVN 18:2021/BXD** tại: [`QUY_TRINH_KIEM_THU_TOAN_BO_CHUC_NANG.md`](QUY_TRINH_KIEM_THU_TOAN_BO_CHUC_NANG.md).  
+> 🤖 Xem chi tiết **Hệ thống 14 AI Agents & Skills chuyên gia của dự án** tại: [`TONG_HOP_AGENTS.md`](TONG_HOP_AGENTS.md).
 
 ---
 
@@ -173,11 +174,13 @@ AI-Safety-Monitor/
 │       └── snapshot.py        # Module chụp và quản lý ảnh bằng chứng
 ├── weights/
 │   └── best.pt                # Checkpoint trọng số mô hình YOLO11 đã huấn luyện
+├── .agents/                   # Hệ thống 14 AI Agents, Skills & 11 Phase Workflows
 ├── .env.example               # Mẫu biến môi trường
 ├── .gitignore                 # Cấu hình bỏ qua tệp rác và dataset nặng
 ├── docker-compose.yml         # Thiết lập chạy toàn bộ stack bằng Docker
 ├── Dockerfile                 # Đóng gói Backend container
 ├── requirements.txt           # Danh sách thư viện Python
+├── TONG_HOP_AGENTS.md         # Bảng tổng hợp chi tiết toàn bộ AI Agents dự án
 └── README.md                  # Tài liệu hướng dẫn sử dụng
 ```
 

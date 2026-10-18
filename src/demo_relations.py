@@ -12,7 +12,7 @@ import logging
 import os
 import sys
 import time
-from typing import List, Optional, Tuple, Union
+from typing import Any, List, Optional, Tuple, Union
 
 import cv2
 import numpy as np
@@ -22,6 +22,7 @@ from ultralytics import YOLO
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from src.modules.relation_engine import SafetyRelationEngine, SafetyRelationTriplet
+from src.modules.worker_association import WorkerAssociationEngine
 from src.utils.text_utils import strip_accents
 
 logging.basicConfig(
@@ -33,38 +34,52 @@ logger = logging.getLogger("DemoRelations")
 
 def process_single_frame(
     frame: np.ndarray,
-    yolo_model: YOLO,
-    relation_engine: SafetyRelationEngine,
+    yolo_model: Optional[YOLO] = None,
+    relation_engine: Optional[SafetyRelationEngine] = None,
     conf_threshold: float = 0.25,
+    worker_engine: Optional[WorkerAssociationEngine] = None,
+    zone_manager: Optional[Any] = None,
 ) -> Tuple[np.ndarray, List[SafetyRelationTriplet]]:
-    """Xử lý một khung hình: suy luận YOLO11, trích xuất quan hệ và vẽ trực quan hóa.
+    """Xử lý một khung hình: suy luận thực thể công trường, trích xuất quan hệ và vẽ trực quan hóa.
 
     Args:
         frame: Khung hình OpenCV BGR.
-        yolo_model: Mô hình YOLO11.
+        yolo_model: Mô hình YOLO (tùy chọn nếu đã truyền worker_engine).
         relation_engine: Bộ máy SafetyRelationEngine.
-        conf_threshold: Ngưỡng tin cậy của YOLO.
+        conf_threshold: Ngưỡng tin cậy.
+        worker_engine: Bộ máy WorkerAssociationEngine phát hiện Worker & Vật thể.
+        zone_manager: Bộ quản lý vùng nguy hiểm ảo (tùy chọn).
 
     Returns:
         Tuple[np.ndarray, List[SafetyRelationTriplet]]: (Khung hình đã vẽ, Danh sách bộ ba quan hệ).
     """
-    results = yolo_model(frame, conf=conf_threshold, verbose=False)
-    detections: List[Tuple[int, Tuple[int, int, int, int], str, float]] = []
+    if relation_engine is None:
+        relation_engine = SafetyRelationEngine()
 
-    if results and len(results) > 0:
-        boxes = results[0].boxes
-        for idx, box in enumerate(boxes):
-            x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-            conf = float(box.conf[0])
-            cls_id = int(box.cls[0])
-            cls_name = yolo_model.names[cls_id]
-            detections.append((idx + 1, (x1, y1, x2, y2), cls_name, conf))
+    if worker_engine is not None:
+        workers, site_objects, _ = worker_engine.detect_and_associate(frame, zone_manager=zone_manager)
+        triplets = relation_engine.infer_from_entities(frame, workers, site_objects)
+        out_frame = worker_engine.draw_perception_hud(frame, workers, site_objects)
+        out_frame = relation_engine.draw_relations_on_frame(out_frame, triplets)
+        return out_frame, triplets
+
+    # Fallback cho yolo_model đơn lẻ
+    detections: List[Tuple[int, Tuple[int, int, int, int], str, float]] = []
+    if yolo_model is not None:
+        results = yolo_model(frame, conf=conf_threshold, verbose=False)
+        if results and len(results) > 0:
+            boxes = results[0].boxes
+            for idx, box in enumerate(boxes):
+                x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
+                conf = float(box.conf[0])
+                cls_id = int(box.cls[0])
+                cls_name = yolo_model.names[cls_id]
+                detections.append((idx + 1, (x1, y1, x2, y2), cls_name, conf))
 
     # Suy luận quan hệ
     triplets = relation_engine.infer_safety_relations(frame, detections)
 
     out_frame = frame.copy()
-    # Vẽ bounding box
     for det_id, (x1, y1, x2, y2), cname, cconf in detections:
         color = (0, 0, 255) if cname.startswith("no-") else (0, 255, 0)
         cv2.rectangle(out_frame, (x1, y1), (x2, y2), color, 2)
@@ -74,34 +89,23 @@ def process_single_frame(
             cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA
         )
 
-    # Vẽ liên kết quan hệ (mũi tên + nhãn HUD)
     out_frame = relation_engine.draw_relations_on_frame(out_frame, triplets)
-
     return out_frame, triplets
 
 
 def run_relation_inference_on_video(
     video_source: Union[int, str],
-    yolo_model: YOLO,
-    relation_engine: SafetyRelationEngine,
-    output_dir: str,
+    yolo_model: Optional[YOLO] = None,
+    relation_engine: Optional[SafetyRelationEngine] = None,
+    output_dir: str = "runs/relations",
     conf_threshold: float = 0.25,
     save: bool = True,
     show: bool = False,
     max_frames: Optional[int] = None,
+    worker_engine: Optional[WorkerAssociationEngine] = None,
+    zone_manager: Optional[Any] = None,
 ) -> None:
-    """Chạy suy luận quan hệ an toàn trên Video hoặc Webcam thời gian thực.
-
-    Args:
-        video_source: Đường dẫn video, RTSP URL hoặc index Webcam (0, 1).
-        yolo_model: Mô hình YOLO11.
-        relation_engine: Bộ máy SafetyRelationEngine.
-        output_dir: Thư mục lưu video kết quả.
-        conf_threshold: Ngưỡng tin cậy của YOLO.
-        save: Cờ lưu video mp4 ra đĩa.
-        show: Cờ hiển thị cửa sổ xem trực tiếp qua OpenCV GUI.
-        max_frames: Số lượng frame tối đa cần xử lý (None: toàn bộ).
-    """
+    """Chạy suy luận quan hệ an toàn trên Video hoặc Webcam thời gian thực."""
     cap = cv2.VideoCapture(video_source)
     if not cap.isOpened():
         logger.error(f"Không thể mở luồng video hoặc webcam từ: {video_source}")
@@ -147,6 +151,8 @@ def run_relation_inference_on_video(
                 yolo_model=yolo_model,
                 relation_engine=relation_engine,
                 conf_threshold=conf_threshold,
+                worker_engine=worker_engine,
+                zone_manager=zone_manager,
             )
             t_infer = time.time() - t0
             cur_fps = 1.0 / max(0.001, t_infer)
@@ -195,11 +201,13 @@ def run_relation_inference_on_video(
 
 def run_relation_inference_on_image(
     image_path: str,
-    yolo_model: YOLO,
-    relation_engine: SafetyRelationEngine,
-    output_dir: str,
+    yolo_model: Optional[YOLO] = None,
+    relation_engine: Optional[SafetyRelationEngine] = None,
+    output_dir: str = "runs/relations",
     conf_threshold: float = 0.25,
     save: bool = True,
+    worker_engine: Optional[WorkerAssociationEngine] = None,
+    zone_manager: Optional[Any] = None,
 ) -> List[SafetyRelationTriplet]:
     """Chạy phát hiện đối tượng và suy luận quan hệ thị giác trên một ảnh."""
     frame = cv2.imread(image_path)
@@ -212,6 +220,8 @@ def run_relation_inference_on_image(
         yolo_model=yolo_model,
         relation_engine=relation_engine,
         conf_threshold=conf_threshold,
+        worker_engine=worker_engine,
+        zone_manager=zone_manager,
     )
 
     logger.info(f"[{os.path.basename(image_path)}] Trích xuất được {len(triplets)} bộ ba quan hệ.")
@@ -312,6 +322,16 @@ def main() -> None:
     logger.info(f"Đang tải mô hình YOLO từ: {yolo_path}...")
     yolo_model = YOLO(yolo_path)
 
+    # Khởi tạo WorkerAssociationEngine để hợp nhất Worker và Vật thể công trường
+    ppe_path = "weights/best.pt" if os.path.exists("weights/best.pt") else yolo_path
+    base_path = "yolo11s.pt" if os.path.exists("yolo11s.pt") else yolo_path
+    worker_engine = WorkerAssociationEngine(
+        ppe_model_path=ppe_path,
+        base_model_path=base_path,
+        device=args.device,
+        conf_threshold=args.conf,
+    )
+
     # Nạp SafetyRelationEngine
     logger.info("Đang khởi tạo SafetyRelationEngine (RelateAnything)...")
     relation_engine = SafetyRelationEngine(
@@ -322,6 +342,16 @@ def main() -> None:
         f"Chế độ hoạt động của RelationEngine: "
         f"{'Deep Learning (RelateAnything)' if relation_engine.is_deep_learning_active else 'Spatial-Semantic Fallback'}"
     )
+
+    # Tải các vùng nguy hiểm ảo (nếu có)
+    zone_mgr = None
+    if os.path.exists("configs/zones.json"):
+        from src.modules.zone_manager import ZoneManager
+        try:
+            zone_mgr = ZoneManager("configs/zones.json")
+            logger.info(f"Đã nạp {len(zone_mgr.list_zones())} vùng nguy hiểm ảo từ configs/zones.json.")
+        except Exception as e:
+            logger.warning(f"Không thể nạp zones.json: {e}")
 
     source = args.source
 
@@ -338,6 +368,8 @@ def main() -> None:
             save=args.save,
             show=args.show,
             max_frames=args.max_frames,
+            worker_engine=worker_engine,
+            zone_manager=zone_mgr,
         )
         return
 
@@ -354,6 +386,8 @@ def main() -> None:
             save=args.save,
             show=args.show,
             max_frames=args.max_frames,
+            worker_engine=worker_engine,
+            zone_manager=zone_mgr,
         )
         return
 
@@ -386,6 +420,8 @@ def main() -> None:
             output_dir=args.output_dir,
             conf_threshold=args.conf,
             save=args.save,
+            worker_engine=worker_engine,
+            zone_manager=zone_mgr,
         )
         total_triplets += len(triplets)
         total_hazards += sum(1 for t in triplets if t.is_hazard)

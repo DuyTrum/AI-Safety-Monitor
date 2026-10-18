@@ -172,8 +172,16 @@ class SafetyRelationEngine:
         p = predicate.lower()
         o = object_label.lower()
 
+        # 0. Nhóm dự báo va chạm khẩn cấp (Imminent Collision & Time-To-Collision)
+        if "imminent collision" in p or "collision" in p or "ttc" in p:
+            return (
+                True,
+                RelationHazardSeverity.CRITICAL,
+                f"CẢNH BÁO VA CHẠM KHẨN CẤP: Nguy cơ đâm va giữa {s} và {o}!",
+            )
+
         # 1. Nhóm va quẹt phương tiện cơ giới & thiết bị nặng (Struck-By Hazards)
-        vehicle_keywords = {"forklift", "truck", "excavator", "crane", "car", "vehicle", "machinery"}
+        vehicle_keywords = {"forklift", "truck", "excavator", "crane", "car", "vehicle", "machinery", "transit_vehicle", "bulldozer"}
         is_vehicle = any(v in o for v in vehicle_keywords) or any(v in s for v in vehicle_keywords)
 
         if is_vehicle:
@@ -189,6 +197,12 @@ class SafetyRelationEngine:
                     RelationHazardSeverity.HIGH,
                     f"NGUY HIỂM VA CHẠM: Công nhân #{s} cắt ngang đường di chuyển của {o}.",
                 )
+            if "dangerously close" in p or "approaching danger zone" in p or "swing radius" in p:
+                return (
+                    True,
+                    RelationHazardSeverity.HIGH,
+                    f"CẢNH BÁO BÁN KÍNH QUAY: Công nhân #{s} áp sát khu vực nguy hiểm của {o}!",
+                )
             if "riding on" in p and "person" in s and not ("seat" in o or "cabin" in o):
                 return (
                     True,
@@ -197,11 +211,11 @@ class SafetyRelationEngine:
                 )
 
         # 2. Nhóm làm việc trên cao & Giàn giáo (Fall Hazards)
-        scaffold_keywords = {"scaffold", "ladder", "edge", "height", "platform", "roof"}
+        scaffold_keywords = {"scaffold", "ladder", "edge", "height", "platform", "roof", "edge_fall_hazard"}
         is_height = any(h in o for h in scaffold_keywords) or any(h in s for h in scaffold_keywords)
 
         if is_height:
-            if "unhooked" in p:
+            if "unhooked" in p or "no harness" in p:
                 return (
                     True,
                     RelationHazardSeverity.CRITICAL,
@@ -218,6 +232,17 @@ class SafetyRelationEngine:
                     False,
                     RelationHazardSeverity.LOW,
                     f"Đang thao tác làm việc trên {o}.",
+                )
+
+        # 2.5. Nhóm hố móng sâu & Mép sàn thi công (Excavation Pit / Opening Fall Hazard)
+        pit_keywords = {"pit", "opening", "hole", "excavation", "excavation_pit"}
+        is_pit = any(k in o for k in pit_keywords) or any(k in s for k in pit_keywords)
+        if is_pit:
+            if "approaching" in p or "near" in p or "walking towards" in p:
+                return (
+                    True,
+                    RelationHazardSeverity.CRITICAL,
+                    f"CẢNH BÁO RƠI NGÃ HỐ SÂU: Công nhân #{s} tiến sát miệng hố {o}!",
                 )
 
         # 3. Nhóm vật thể rơi & Treo lơ lửng (Dropped Objects / Suspended Load)
@@ -245,14 +270,16 @@ class SafetyRelationEngine:
         self,
         frame: np.ndarray,
         detections: List[Tuple[int, Tuple[int, int, int, int], str, float]],
+        velocities: Optional[Dict[int, Tuple[float, float]]] = None,
     ) -> List[SafetyRelationTriplet]:
-        """Suy luận quan hệ dựa trên hình học không gian (Spatial-Semantic Heuristics).
+        """Suy luận quan hệ dựa trên hình học không gian và động học (Spatial-Semantic & Kinematic Fallback).
 
         Kích hoạt khi chưa nạp mô hình deep learning hoặc chạy môi trường máy chủ nhẹ.
 
         Args:
             frame: Ảnh frame gốc.
             detections: Danh sách (track_id, (x1, y1, x2, y2), class_name, confidence).
+            velocities: Bảng tra cứu vector vận tốc pixel/giây (track_id -> (vx, vy)).
 
         Returns:
             List[SafetyRelationTriplet]: Danh sách các bộ ba quan hệ.
@@ -261,6 +288,8 @@ class SafetyRelationEngine:
         n = len(detections)
         if n < 2:
             return triplets
+
+        vel_map = velocities or {}
 
         for i in range(n):
             id_a, box_a, cls_a, conf_a = detections[i]
@@ -276,6 +305,8 @@ class SafetyRelationEngine:
                 id_b, box_b, cls_b, conf_b = detections[j]
                 bx1, by1, bx2, by2 = box_b
                 bcenter = ((bx1 + bx2) / 2.0, (by1 + by2) / 2.0)
+                bwidth = max(1, bx2 - bx1)
+                bheight = max(1, by2 - by1)
 
                 # Tính khoảng cách tâm chuẩn hóa theo kích thước vật thể
                 dx = acenter[0] - bcenter[0]
@@ -292,15 +323,29 @@ class SafetyRelationEngine:
                 pred = None
                 conf_rel = round(float(min(conf_a, conf_b) * 0.9), 2)
 
-                # Trường hợp 1: Người (Person) tương tác với Giàn giáo (Scaffold)
-                is_a_person = "person" in cls_a.lower() or "worker" in cls_a.lower() or cls_a.startswith("no-") or cls_a in {"helmet", "vest"}
+                # Xác định phân loại thực thể
+                is_a_person = (
+                    "person" in cls_a.lower()
+                    or "worker" in cls_a.lower()
+                    or cls_a.startswith("no-")
+                    or cls_a in {"helmet", "vest"}
+                )
                 is_b_scaffold = "scaffold" in cls_b.lower() or "ladder" in cls_b.lower()
+                is_b_vehicle = any(
+                    v in cls_b.lower()
+                    for v in ["forklift", "truck", "crane", "car", "vehicle", "machinery", "excavator", "bulldozer", "transit_vehicle"]
+                )
+                is_b_pit = any(k in cls_b.lower() for k in ["pit", "hole", "opening", "excavation", "edge"])
+                is_b_crane = "crane" in cls_b.lower() or "load" in cls_b.lower()
 
+                # Trường hợp 1: Người (Person) tương tác với Giàn giáo (Scaffold)
                 if is_a_person and is_b_scaffold:
                     if ay2 <= by2 and ay2 >= by1 and (bx1 <= acenter[0] <= bx2):
                         pred = "standing on"
-                    elif overlap_ratio > 0.3:
+                    elif overlap_ratio > 0.2:
                         pred = "climbing on"
+                    elif dist_px < max(awidth, aheight) * 1.5:
+                        pred = "working underneath"
 
                 # Trường hợp 2: Móc khóa / Dây an toàn (Hook / Harness) và Giàn giáo / Điểm neo
                 is_a_hook = "hook" in cls_a.lower() or "harness" in cls_a.lower() or "belt" in cls_a.lower()
@@ -310,25 +355,44 @@ class SafetyRelationEngine:
                     else:
                         pred = "unhooked from"
 
-                # Trường hợp 3: Người và Xe nâng / Phương tiện cơ giới (Vehicle / Forklift)
-                is_b_vehicle = any(v in cls_b.lower() for v in ["forklift", "truck", "crane", "car", "vehicle"])
+                # Trường hợp 3: Người và Xe cơ giới / Máy móc (Vehicle / Machinery / Truck)
                 if is_a_person and is_b_vehicle:
-                    # Nếu ở phía sau hoặc bên hông trong khoảng cách gần
-                    if dist_px < max(awidth, aheight) * 2.5:
-                        if ax2 < bx1 or ax1 > bx2:
-                            pred = "standing in blind spot of"
-                        elif ay2 > by2 - 50:
-                            pred = "walking in path of"
-                        else:
-                            pred = "approaching danger zone of"
+                    # 3.1. Dự đoán va chạm sớm dựa trên vector vận tốc (Kinematic Time-To-Collision)
+                    if id_a in vel_map or id_b in vel_map:
+                        va = vel_map.get(id_a, (0.0, 0.0))
+                        vb = vel_map.get(id_b, (0.0, 0.0))
+                        rel_vx = va[0] - vb[0]
+                        rel_vy = va[1] - vb[1]
+                        if dist_px > 1.0:
+                            # Tốc độ áp sát theo hướng nối tâm (Closing velocity)
+                            closing_speed = -(dx * rel_vx + dy * rel_vy) / dist_px
+                            if closing_speed > 15.0:
+                                ttc = dist_px / closing_speed
+                                if ttc <= 3.5:
+                                    pred = f"imminent collision with (TTC {ttc:.1f}s)"
 
-                # Trường hợp 4: Người ở dưới Cẩu / Tải treo
-                is_b_crane = "crane" in cls_b.lower() or "load" in cls_b.lower()
+                    # 3.2. Kiểm tra khoảng cách tĩnh và điểm mù nếu chưa có TTC
+                    if not pred:
+                        threshold_dist = max(awidth, aheight, bwidth, bheight) * 1.6
+                        if dist_px < threshold_dist or overlap_ratio > 0.05:
+                            if ax2 < bx1 or ax1 > bx2 or ay2 > by2 - 40:
+                                pred = "standing in blind spot of"
+                            elif ay2 > by2 - 50:
+                                pred = "walking in path of"
+                            else:
+                                pred = "approaching danger zone of"
+
+                # Trường hợp 4: Người ở dưới Cẩu / Tải treo (Crane / Suspended Load)
                 if is_a_person and is_b_crane:
                     if ay1 > by2 and (bx1 - 50 <= acenter[0] <= bx2 + 50):
                         pred = "working underneath"
 
-                # Trường hợp 5: Người và Trang bị bảo hộ cá nhân (PPE Wearing)
+                # Trường hợp 5: Người và Hố móng / Mép sàn nguy hiểm (Excavation Pit / Opening)
+                if is_a_person and is_b_pit:
+                    if overlap_ratio > 0.05 or dist_px < max(awidth, aheight) * 1.5:
+                        pred = "approaching danger zone of"
+
+                # Trường hợp 6: Người và Trang bị bảo hộ cá nhân (PPE Wearing)
                 ppe_items = {"helmet", "vest", "boots", "gloves", "goggles", "safety-harness", "harness"}
                 if is_a_person and cls_b.lower() in ppe_items:
                     # Bounding box của PPE nằm trong hoặc giao cắt lớn với cơ thể người
@@ -360,6 +424,7 @@ class SafetyRelationEngine:
         frame: np.ndarray,
         detections: List[Tuple[int, Tuple[int, int, int, int], str, float]],
         topk: int = 15,
+        velocities: Optional[Dict[int, Tuple[float, float]]] = None,
     ) -> List[SafetyRelationTriplet]:
         """Dự đoán các bộ ba quan hệ an toàn giữa các thực thể trong khung hình.
 
@@ -367,6 +432,7 @@ class SafetyRelationEngine:
             frame: Ảnh frame gốc (BGR NumPy array).
             detections: Danh sách thực thể [(track_id, (x1, y1, x2, y2), class_name, confidence)].
             topk: Số lượng quan hệ tối đa cần trích xuất.
+            velocities: Bảng tra cứu vector vận tốc pixel/giây (track_id -> (vx, vy)).
 
         Returns:
             List[SafetyRelationTriplet]: Danh sách các quan hệ phát hiện được.
@@ -382,7 +448,6 @@ class SafetyRelationEngine:
                 triplets: List[SafetyRelationTriplet] = []
 
                 for item in raw_results:
-                    # Giả định item có cấu trúc (subj_idx, predicate, obj_idx, score)
                     if hasattr(item, "subj_idx") and hasattr(item, "obj_idx"):
                         s_idx = int(item.subj_idx)
                         o_idx = int(item.obj_idx)
@@ -422,8 +487,48 @@ class SafetyRelationEngine:
             except Exception as err:
                 logger.warning(f"Lỗi khi chạy model.predict của RelateAnything ({err}). Sử dụng fallback.")
 
-        # Fallback về bộ suy luận hình học ngữ nghĩa
-        return self._fallback_infer_relations(frame, detections)
+        # Fallback về bộ suy luận hình học và động học
+        return self._fallback_infer_relations(frame, detections, velocities=velocities)
+
+    def infer_from_entities(
+        self,
+        frame: np.ndarray,
+        workers: List[Any],
+        site_objects: List[Any],
+        topk: int = 20,
+    ) -> List[SafetyRelationTriplet]:
+        """Suy luận quan hệ an toàn trực tiếp từ các thực thể WorkerEntity và SiteObjectEntity.
+
+        Args:
+            frame: Ảnh khung hình OpenCV BGR.
+            workers: Danh sách đối tượng WorkerEntity.
+            site_objects: Danh sách đối tượng SiteObjectEntity.
+            topk: Số lượng quan hệ tối đa.
+
+        Returns:
+            List[SafetyRelationTriplet]: Danh sách các bộ ba quan hệ đã phân loại rủi ro.
+        """
+        detections: List[Tuple[int, Tuple[int, int, int, int], str, float]] = []
+        velocities: Dict[int, Tuple[float, float]] = {}
+
+        for w in workers:
+            w_id = int(getattr(w, "track_id", 1))
+            w_box = getattr(w, "bbox", (0, 0, 0, 0))
+            w_conf = float(getattr(w, "confidence", 0.9))
+            detections.append((w_id, w_box, "worker", w_conf))
+            if hasattr(w, "velocity"):
+                velocities[w_id] = w.velocity
+
+        for obj in site_objects:
+            o_id = int(getattr(obj, "object_id", 100)) + 100  # Offset để tránh trùng ID với worker
+            o_box = getattr(obj, "bbox", (0, 0, 0, 0))
+            o_lbl = str(getattr(obj, "label", "machinery"))
+            o_conf = float(getattr(obj, "confidence", 0.9))
+            detections.append((o_id, o_box, o_lbl, o_conf))
+            if hasattr(obj, "velocity"):
+                velocities[o_id] = obj.velocity
+
+        return self.infer_safety_relations(frame, detections, topk=topk, velocities=velocities)
 
     def draw_relations_on_frame(
         self,

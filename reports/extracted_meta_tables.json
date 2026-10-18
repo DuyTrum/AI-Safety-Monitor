@@ -1,0 +1,196 @@
+[
+  [
+    [
+      "Tác nhân (Actor)",
+      "Phân loại",
+      "Vai trò và Trách nhiệm chính trong Hệ thống"
+    ],
+    [
+      "Cán bộ An toàn\n(Safety Officer)",
+      "Human\n(Primary)",
+      "• Giám sát trực tiếp luồng camera thời gian thực (Live CCTV Stream).\n• Nhận thông báo và ảnh vi phạm tức thời qua Telegram Bot / Webhook.\n• Tra cứu nhật ký, phóng to xem ảnh snapshot bằng chứng.\n• Xác nhận, đánh dấu trạng thái xử lý sự cố vi phạm an toàn.\n• Trích xuất và tải về báo cáo thống kê định kỳ (.xlsx / .csv)."
+    ],
+    [
+      "Quản trị viên Hệ thống\n(System Admin)",
+      "Human\n(Secondary)",
+      "• Quản lý tài khoản, phân quyền truy cập người dùng (RBAC).\n• Quản lý danh mục khu vực thi công và nguồn camera (Webcam/RTSP).\n• Cấu hình các quy tắc an toàn PPE bắt buộc theo từng phân xưởng.\n• Thiết lập kết nối kênh cảnh báo (Telegram Bot Token, Chat ID, Webhook).\n• Cấu hình thời gian giãn cách chụp ảnh (Cooldown) và kiểm tra Audit Logs."
+    ],
+    [
+      "AI Processing Engine\n(System Worker)",
+      "System\n(Automated)",
+      "• Thu nhận và giải mã khung hình video liên tục (Frame Grabber).\n• Thực thi mô hình YOLO11s nhận diện 10 lớp PPE tốc độ cao (~10.3ms).\n• Gán định danh và theo dõi đối tượng bằng thuật toán ByteTrack.\n• Khử trùng lặp cảnh báo (Deduplication) khi công nhân đứng cố định.\n• Tự động chụp ảnh Snapshot vi phạm và đẩy cảnh báo bất đồng bộ."
+    ]
+  ],
+  [
+    [
+      "Mã UC",
+      "Tên Use Case",
+      "Phân hệ Chức năng",
+      "Tác nhân Chính"
+    ],
+    [
+      "UC-01",
+      "Giám sát luồng video thời gian thực",
+      "1. Giám sát & Cảnh báo",
+      "Safety Officer, Admin"
+    ],
+    [
+      "UC-02",
+      "Xem checklist & chỉ số KPI an toàn",
+      "1. Giám sát & Cảnh báo",
+      "Safety Officer, Admin"
+    ],
+    [
+      "UC-03",
+      "Tiếp nhận cảnh báo đa kênh tức thời",
+      "1. Giám sát & Cảnh báo",
+      "Safety Officer, Admin"
+    ],
+    [
+      "UC-04",
+      "Tra cứu và lọc lịch sử vi phạm",
+      "2. Nhật ký & Báo cáo",
+      "Safety Officer, Admin"
+    ],
+    [
+      "UC-05",
+      "Xem ảnh snapshot bằng chứng",
+      "2. Nhật ký & Báo cáo",
+      "Safety Officer, Admin"
+    ],
+    [
+      "UC-06",
+      "Xác nhận & xử lý sự cố vi phạm",
+      "2. Nhật ký & Báo cáo",
+      "Safety Officer"
+    ],
+    [
+      "UC-07",
+      "Trích xuất báo cáo Excel / CSV",
+      "2. Nhật ký & Báo cáo",
+      "Safety Officer, Admin"
+    ],
+    [
+      "UC-08",
+      "Cấu hình quy tắc kiểm tra PPE",
+      "3. Cấu hình Quy tắc",
+      "Admin"
+    ],
+    [
+      "UC-09",
+      "Cấu hình Telegram Bot & Webhook",
+      "3. Cấu hình Quy tắc",
+      "Admin"
+    ],
+    [
+      "UC-10",
+      "Quản lý nguồn Camera & RTSP",
+      "3. Cấu hình Quy tắc",
+      "Admin, Safety Officer"
+    ],
+    [
+      "UC-11",
+      "Quản lý người dùng & phân quyền",
+      "4. Quản trị & Kiểm toán",
+      "Admin"
+    ],
+    [
+      "UC-12",
+      "Tra cứu nhật ký kiểm toán hệ thống",
+      "4. Quản trị & Kiểm toán",
+      "Admin"
+    ],
+    [
+      "UC-AI",
+      "Pipeline AI, ByteTrack & Snapshot",
+      "5. Xử lý AI Tự động",
+      "AI Processing Engine"
+    ]
+  ],
+  [
+    [
+      "Mã UC",
+      "Tên Nghiệp vụ Use Case",
+      "Cán bộ An toàn",
+      "Quản trị viên"
+    ],
+    [
+      "UC-01",
+      "Giám sát luồng video thời gian thực",
+      "R (Chính)",
+      "R"
+    ],
+    [
+      "UC-02",
+      "Xem checklist & chỉ số KPI an toàn",
+      "R (Chính)",
+      "R"
+    ],
+    [
+      "UC-03",
+      "Tiếp nhận cảnh báo tức thời",
+      "R (Nhận tin)",
+      "R"
+    ],
+    [
+      "UC-04",
+      "Tra cứu nhật ký vi phạm",
+      "R (Tra cứu)",
+      "R"
+    ],
+    [
+      "UC-05",
+      "Xem ảnh snapshot bằng chứng",
+      "R (Xem ảnh)",
+      "R"
+    ],
+    [
+      "UC-06",
+      "Xác nhận / Xử lý sự cố vi phạm",
+      "U (Xác nhận)",
+      "U"
+    ],
+    [
+      "UC-07",
+      "Xuất báo cáo Excel / CSV",
+      "C (Xuất file)",
+      "C"
+    ],
+    [
+      "UC-08",
+      "Cấu hình quy tắc PPE phân xưởng",
+      "R (Xem)",
+      "C / U / D"
+    ],
+    [
+      "UC-09",
+      "Cấu hình Telegram / Webhook",
+      "R (Xem)",
+      "C / U / D"
+    ],
+    [
+      "UC-10",
+      "Quản lý nguồn Camera giám sát",
+      "R (Đổi cam)",
+      "C / U / D"
+    ],
+    [
+      "UC-11",
+      "Quản trị người dùng & phân quyền",
+      "—",
+      "C / U / D"
+    ],
+    [
+      "UC-12",
+      "Nhật ký kiểm toán hệ thống",
+      "—",
+      "R (Tra cứu)"
+    ],
+    [
+      "UC-AI",
+      "Xử lý AI, ByteTrack & Snapshot",
+      "— (Tự động)",
+      "— (Tự động)"
+    ]
+  ]
+]

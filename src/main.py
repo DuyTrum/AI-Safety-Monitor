@@ -31,7 +31,7 @@ from src.utils.notifier import (
     save_notification_config,
 )
 from src.utils.reporter import generate_violation_report
-from src.utils.tracker import RobustViolationTracker
+from src.utils.tracker import RobustViolationTracker, calculate_iou
 from src.modules.zone_manager import ZoneManager, SafetyZone, ZoneType, ZoneSeverity
 from src.modules.pose_engine import PoseEngine, PoseAnalysisResult
 from src.modules.scaffold_harness_monitor import ScaffoldHarnessMonitor, HeightViolationType
@@ -39,7 +39,8 @@ from src.modules.risk_predictor import RiskPredictor, RiskLevel
 from src.modules.physics_simulator import PhysicsSimulator, DroppedObjectSimulation, GhostFallSimulation
 from src.modules.whatif_auditor import WhatIfAuditor, WhatIfScenario
 from src.modules.relation_engine import SafetyRelationEngine, SafetyRelationTriplet, RelationHazardSeverity
-from src.utils.text_utils import strip_accents
+from src.modules.worker_association import WorkerAssociationEngine, WorkerEntity, SiteObjectEntity
+from src.utils.text_utils import strip_accents, get_violation_vietnamese_label
 
 # Cấu hình logging
 logging.basicConfig(
@@ -83,7 +84,9 @@ COLORS = {
     "unsafe": (0, 0, 255)   # Đỏ
 }
 
-# Tải mô hình YOLO
+# Tải mô hình YOLO & Bộ hợp nhất thực thể công trường (WorkerAssociationEngine)
+BASE_MODEL_PATH = os.getenv("BASE_MODEL_PATH", "yolo11s.pt")
+
 if not os.path.exists(MODEL_PATH):
     fallback_paths = [
         "weights/best.pt",
@@ -101,10 +104,16 @@ if not os.path.exists(MODEL_PATH):
 
 try:
     device = "0" if torch.cuda.is_available() else "cpu"
-    model = YOLO(MODEL_PATH)
-    logger.info(f"Đã tải thành công mô hình YOLO từ {MODEL_PATH} trên thiết bị {device}")
+    worker_association = WorkerAssociationEngine(
+        ppe_model_path=MODEL_PATH,
+        base_model_path=BASE_MODEL_PATH,
+        device=device,
+    )
+    model = worker_association.ppe_model or worker_association.base_model
+    logger.info(f"Đã khởi tạo thành công WorkerAssociationEngine (PPE + Base Detector) trên thiết bị {device}")
 except Exception as e:
-    logger.error(f"Lỗi tải mô hình YOLO: {e}")
+    logger.error(f"Lỗi khởi tạo WorkerAssociationEngine: {e}")
+    worker_association = None
     model = None
 
 # Khởi tạo các module an toàn mở rộng (Geofencing, Pose, Scaffold, Risk Engine, Physics Simulation, What-If Auditor, Relation Reasoning)
@@ -255,6 +264,7 @@ class ViolationDB:
             "id": event_id,
             "timestamp": now.isoformat(),
             "type": violation_type,
+            "label": get_violation_vietnamese_label(violation_type),
             "confidence": round(confidence, 2),
             "snapshot_url": snapshot_url
         }
@@ -293,6 +303,7 @@ class ViolationDB:
                                 "id": row["id"],
                                 "timestamp": row["timestamp"].isoformat(),
                                 "type": row["type"],
+                                "label": get_violation_vietnamese_label(row["type"]),
                                 "confidence": round(float(row["confidence"]), 2),
                                 "snapshot_url": row.get("snapshot_url", "") or ""
                             })
@@ -300,10 +311,25 @@ class ViolationDB:
             except Exception as e:
                 logger.error(f"Lỗi khi đọc danh sách vi phạm từ Postgres: {e}")
         
-        return self.memory_violations[:limit]
+        return [
+            {**item, "label": item.get("label") or get_violation_vietnamese_label(item.get("type", ""))}
+            for item in self.memory_violations[:limit]
+        ]
 
     def get_stats(self) -> Dict[str, Any]:
         """Tính toán thống kê hoạt động giám sát."""
+        class_stats: Dict[str, int] = {cls: 0 for cls in UNSAFE_CLASSES}
+        category_stats = {"violation": 0, "hazard": 0, "notice": 0}
+
+        def categorize(vtype: str) -> str:
+            vt = vtype.lower()
+            if vt in {"no-helmet", "no-vest", "on_scaffold_no_harness", "zone_intrusion"} or "fall" in vt:
+                return "violation"
+            elif vt.startswith("relation_") or vt in {"tool_drop_hazard", "on_scaffold_unhooked"}:
+                return "hazard"
+            else:
+                return "notice"
+
         if self.use_db:
             try:
                 with self._get_connection() as conn:
@@ -313,10 +339,10 @@ class ViolationDB:
 
                         cur.execute("SELECT type, COUNT(*) FROM violations GROUP BY type")
                         rows = cur.fetchall()
-                        class_stats = {cls: 0 for cls in UNSAFE_CLASSES}
                         for v_type, count in rows:
-                            if v_type in class_stats:
-                                class_stats[v_type] = count
+                            class_stats[v_type] = count
+                            cat = categorize(v_type)
+                            category_stats[cat] += count
 
                         cur.execute("SELECT COUNT(*) FROM violations WHERE timestamp >= CURRENT_DATE")
                         violations_today = cur.fetchone()[0]
@@ -327,24 +353,27 @@ class ViolationDB:
                     "compliance_rate": round(compliance_rate, 1),
                     "alert_count": violations_today,
                     "violations_today": violations_today,
-                    "class_stats": class_stats
+                    "class_stats": class_stats,
+                    "category_stats": category_stats,
                 }
             except Exception as e:
                 logger.error(f"Lỗi khi lấy thống kê từ Postgres: {e}")
 
         total = len(self.memory_violations)
-        class_stats = {cls: 0 for cls in UNSAFE_CLASSES}
         for item in self.memory_violations:
-            if item["type"] in class_stats:
-                class_stats[item["type"]] += 1
-        
+            v_type = item.get("type", "")
+            class_stats[v_type] = class_stats.get(v_type, 0) + 1
+            cat = categorize(v_type)
+            category_stats[cat] += 1
+
         compliance_rate = 100.0 if total == 0 else max(50.0, 100.0 - (total * 0.5))
         return {
             "total_violations": total,
             "compliance_rate": round(compliance_rate, 1),
             "alert_count": total,
             "violations_today": total,
-            "class_stats": class_stats
+            "class_stats": class_stats,
+            "category_stats": category_stats,
         }
 
     def clear(self) -> None:
@@ -454,8 +483,11 @@ def list_available_videos():
             label = "⚠️ Thực tế: Sự Cố Trượt Ngã Trên Công Trường (5s)"
         elif fname == "worker_zone_detection.mp4":
             label = "🎥 Thực tế: Giám Sát Vùng Thi Công HD (76s)"
+        elif "67460" in fname:
+            label = "🎥 Pixabay: Công Nhân Thi Công & Vi Phạm Không Mũ (16s)"
         else:
-            label = fname
+            clean_name = fname.replace(".mp4", "").replace("_", " ").title()
+            label = f"🎥 Video: {clean_name}"
 
         result.append({
             "filename": fname,
@@ -689,9 +721,19 @@ def process_frame(
     if advanced_features.get("danger_zones_enabled", True):
         frame = zone_manager.draw_zones_on_frame(frame)
 
-    # 2. Chạy YOLO11 phát hiện đối tượng trang bị bảo hộ (PPE)
-    raw_detections = []
-    if model is not None:
+    # 2. Hợp nhất nhận diện đa thực thể: Worker, Site Objects (máy móc, giàn giáo) và PPE
+    workers: List[WorkerEntity] = []
+    site_objects: List[SiteObjectEntity] = []
+    raw_ppe_detections = []
+
+    if worker_association is not None:
+        workers, site_objects, raw_ppe_detections = worker_association.detect_and_associate(
+            frame=frame,
+            zone_manager=zone_manager if advanced_features.get("danger_zones_enabled", True) else None,
+            active_rules=active_rules,
+            timestamp=time.time(),
+        )
+    elif model is not None:
         try:
             results = model(frame, conf=0.25, verbose=False)
             if results and len(results) > 0:
@@ -701,31 +743,42 @@ def process_frame(
                     conf = float(box.conf[0])
                     class_id = int(box.cls[0])
                     class_name = model.names[class_id]
-
-                    # Kiểm tra quy định bảo hộ tương ứng có đang BẬT không
                     base_rule = class_name.replace("no-", "")
-                    if not active_rules.get(base_rule, True):
-                        continue
-
-                    raw_detections.append(((x1, y1, x2, y2), class_name, conf))
+                    if active_rules.get(base_rule, True):
+                        raw_ppe_detections.append(((x1, y1, x2, y2), class_name, conf))
         except Exception as e:
-            logger.error(f"Lỗi suy luận YOLO PPE: {e}")
+            logger.error(f"Lỗi suy luận YOLO: {e}")
 
-    # 3. Cập nhật qua Spatial-Temporal Tracker để gán ID bền vững
-    tracked_items = []
-    if tracker is not None:
-        tracked_items = tracker.update(raw_detections, timestamp=time.time())
-    else:
-        for idx, (bbox, cname, cconf) in enumerate(raw_detections):
-            tracked_items.append((idx + 1, bbox, cname, cconf, False))
+    # 3. Cập nhật qua Spatial-Temporal Tracker để gán ID bền vững cho từng Worker
+    if tracker is not None and workers:
+        raw_worker_boxes = [(w.bbox, "worker", w.confidence) for w in workers]
+        tracked_workers = tracker.update(raw_worker_boxes, timestamp=time.time())
+        for tid, tbox, _, _, is_alerted in tracked_workers:
+            for w in workers:
+                if calculate_iou(w.bbox, tbox) > 0.30:
+                    w.track_id = tid
+                    w.is_alerted = is_alerted
+                    break
+
+    # Cập nhật trạng thái an toàn trang bị (current_detections)
+    for w in workers:
+        for ppe_rule, has_it in w.ppe_status.items():
+            if has_it and ppe_rule in current_detections:
+                current_detections[ppe_rule] = True
 
     violations = []
     raw_violations = []
 
-    # 4. Phân tích tư thế và phát hiện Té ngã (YOLO11-Pose)
+    # Thu thập vi phạm PPE từ từng công nhân
+    for w in workers:
+        for missing_item in w.missing_ppe:
+            violations.append(missing_item)
+            raw_violations.append((missing_item, w.confidence, w.track_id, w.is_alerted))
+
+    # 4. Phân tích tư thế và phát hiện Té ngã (YOLO11-Pose) với Bounding Box chuẩn của người
     pose_results = []
     if advanced_features.get("fall_detection_enabled", True) and pose_engine.model is not None:
-        tracked_boxes = [(t[0], t[1]) for t in tracked_items]
+        tracked_boxes = [(w.track_id, w.bbox) for w in workers]
         pose_results = pose_engine.analyze_frame(frame, tracked_person_bboxes=tracked_boxes)
         frame = pose_engine.draw_pose_on_frame(frame, pose_results)
         for pr in pose_results:
@@ -734,19 +787,18 @@ def process_frame(
                 violations.append("fall_detected")
                 raw_violations.append(("fall_detected", pr.confidence, tid, False))
 
-    # 5. Kiểm tra Xâm nhập Vùng nguy hiểm ảo
+    # 5. Kiểm tra Xâm nhập Vùng nguy hiểm ảo (theo vị trí công nhân)
     if advanced_features.get("danger_zones_enabled", True):
-        for track_id, (x1, y1, x2, y2), class_name, conf, is_alerted in tracked_items:
-            intrusions = zone_manager.check_bbox_intrusion((x1, y1, x2, y2))
+        for w in workers:
+            intrusions = zone_manager.check_bbox_intrusion(w.bbox)
             if intrusions:
                 violations.append("zone_intrusion")
-                raw_violations.append(("zone_intrusion", 0.95, track_id, is_alerted))
+                raw_violations.append(("zone_intrusion", 0.95, w.track_id, w.is_alerted))
 
-    # 5.5. Phân tích Quan hệ Ngữ cảnh Thị giác (Scene Graph / RelateAnything)
+    # 5.5. Phân tích Quan hệ Ngữ cảnh Thị giác (Scene Graph) & Dự báo Tai nạn Sớm (Collision TTC, Blind Spot)
     relation_triplets = []
-    if advanced_features.get("relation_reasoning_enabled", True) and len(tracked_items) >= 2:
-        detections_for_rel = [(t[0], t[1], t[2], t[3]) for t in tracked_items]
-        relation_triplets = relation_engine.infer_safety_relations(frame, detections_for_rel)
+    if advanced_features.get("relation_reasoning_enabled", True) and (len(workers) + len(site_objects)) >= 2:
+        relation_triplets = relation_engine.infer_from_entities(frame, workers, site_objects)
         if relation_triplets:
             frame = relation_engine.draw_relations_on_frame(frame, relation_triplets)
             for trip in relation_triplets:
@@ -759,6 +811,9 @@ def process_frame(
     scaffold_statuses = []
     if advanced_features.get("scaffold_harness_enabled", True):
         scaffold_boxes = []
+        for obj in site_objects:
+            if obj.is_structure:
+                scaffold_boxes.append((obj.object_id, obj.bbox))
         for z in zone_manager.list_zones():
             if z.is_active and z.zone_type == ZoneType.SCAFFOLD_DROP_ZONE:
                 pts = np.array(z.points)
@@ -766,67 +821,32 @@ def process_frame(
                 sx2, sy2 = int(pts[:, 0].max()), int(pts[:, 1].max())
                 scaffold_boxes.append((1, (sx1, sy1, sx2, sy2)))
 
-        for track_id, (x1, y1, x2, y2), class_name, conf, is_alerted in tracked_items:
+        for w in workers:
             st = scaffold_monitor.evaluate_worker_height_safety(
-                track_id, (x1, y1, x2, y2), [class_name], scaffold_boxes, relation_triplets=relation_triplets
+                w.track_id, w.bbox, w.missing_ppe, scaffold_boxes, relation_triplets=relation_triplets
             )
             scaffold_statuses.append(st)
             if st.violation_type:
                 vtype = st.violation_type.value
                 violations.append(vtype)
-                raw_violations.append((vtype, 0.90, track_id, is_alerted))
+                raw_violations.append((vtype, 0.90, w.track_id, w.is_alerted))
 
-    # 7. Vẽ Bounding Box cơ bản cho các trang bị PPE
-    for track_id, (x1, y1, x2, y2), class_name, conf, is_alerted in tracked_items:
-        base_rule = class_name.replace("no-", "")
-
-        if class_name in UNSAFE_CLASSES:
-            violations.append(class_name)
-            raw_violations.append((class_name, conf, track_id, is_alerted))
-
-            if is_alerted:
-                color = (0, 140, 255)  # BGR Orange
-                status_text = "DA BAO"
-            else:
-                color = COLORS["unsafe"]  # BGR Red
-                status_text = "MOI"
-
-            label = f"[ID #{track_id}] {class_name.upper()} ({status_text}) {conf:.2f}"
-        else:
-            color = COLORS["safe"]  # BGR Green
-            label = f"[ID #{track_id}] {class_name} ({conf:.2f})"
-            if base_rule in current_detections:
-                current_detections[base_rule] = True
-
-        label = strip_accents(label)
-        cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
-        text_size = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)[0]
-        cv2.rectangle(frame, (x1, y1 - 22), (x1 + text_size[0] + 6, y1), color, -1)
-        cv2.putText(frame, label, (x1 + 3, y1 - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+    # 7. Vẽ Bounding Box và HUD cho Công nhân và Vật thể công trường
+    if worker_association is not None and (workers or site_objects):
+        frame = worker_association.draw_perception_hud(frame, workers, site_objects)
 
     # 8. Tính toán Chỉ số Rủi ro Công nhân Động (WRI) & Vẽ Risk HUD
     risk_assessments = []
     if advanced_features.get("risk_prediction_enabled", True):
-        missing_by_track: Dict[int, List[str]] = {}
-        for track_id, (x1, y1, x2, y2), class_name, conf, is_alerted in tracked_items:
-            if class_name in UNSAFE_CLASSES:
-                missing_by_track.setdefault(track_id, []).append(class_name)
-
-        seen_tracks = set()
-        for track_id, bbox, class_name, conf, is_alerted in tracked_items:
-            if track_id in seen_tracks:
-                continue
-            seen_tracks.add(track_id)
-
-            pr = next((p for p in pose_results if p.track_id == track_id), None)
-            hs = next((s for s in scaffold_statuses if s.track_id == track_id), None)
-            intrusions = zone_manager.check_bbox_intrusion(bbox)
-            missing = missing_by_track.get(track_id, [])
+        for w in workers:
+            pr = next((p for p in pose_results if p.track_id == w.track_id), None)
+            hs = next((s for s in scaffold_statuses if s.track_id == w.track_id), None)
+            intrusions = zone_manager.check_bbox_intrusion(w.bbox)
 
             wri_res = risk_predictor.calculate_wri(
-                track_id=track_id,
-                worker_bbox=bbox,
-                missing_ppe_items=missing,
+                track_id=w.track_id,
+                worker_bbox=w.bbox,
+                missing_ppe_items=w.missing_ppe,
                 pose_result=pr,
                 height_status=hs,
                 intrusions=intrusions,
@@ -861,7 +881,7 @@ def process_frame(
     drop_simulations = []
     ghost_simulations = []
     if advanced_features.get("physics_simulation_enabled", True):
-        all_worker_boxes = [(t[0], t[1]) for t in tracked_items]
+        all_worker_boxes = [(w.track_id, w.bbox) for w in workers]
         h_frame = frame.shape[0]
 
         # A. Chiếu Nón Nguy Hiểm Rơi (Hazard Drop Cone) nếu có công nhân trên cao hoặc cảnh báo vật rơi

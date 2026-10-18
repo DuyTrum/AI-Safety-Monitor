@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 
 const API_BASE = import.meta.env.VITE_API_URL || `${window.location.protocol}//${window.location.hostname || "localhost"}:8000`;
 const WS_BASE = import.meta.env.VITE_WS_URL || `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.hostname || "localhost"}:8000`;
@@ -433,29 +433,254 @@ function App() {
     }
   };
 
-  // Map tên vi phạm & mức độ
-  const getViolationBadge = (type) => {
-    switch (type) {
-      case "no-helmet":
-        return { label: "Không đội mũ bảo hộ", border: "border-danger", textCol: "var(--status-danger)" };
-      case "no-vest":
-        return { label: "Không mặc áo phản quang", border: "border-warning", textCol: "var(--status-warning)" };
-      case "no-boots":
-        return { label: "Không đi ủng bảo hộ", border: "border-safe", textCol: "var(--status-safe)" };
-      case "no-gloves":
-        return { label: "Không đeo găng tay", border: "border-safe", textCol: "var(--status-safe)" };
-      case "no-goggles":
-        return { label: "Không đeo kính bảo hộ", border: "border-safe", textCol: "var(--status-safe)" };
-      default:
-        return { label: type, border: "border-warning", textCol: "var(--status-warning)" };
+  // Chuẩn hóa tên vi phạm sang Tiếng Việt chuẩn mực
+  const formatViolationLabel = (rawType, fallbackLabel = "") => {
+    if (fallbackLabel && fallbackLabel !== rawType) return fallbackLabel;
+    if (!rawType) return "Sự cố an toàn";
+
+    const type = String(rawType).trim();
+
+    // 1. Nhóm PPE tiêu chuẩn
+    const ppeMap = {
+      "no-helmet": "Không đội mũ bảo hộ",
+      "no-vest": "Không mặc áo phản quang",
+      "no-boots": "Không đi ủng bảo hộ",
+      "no-gloves": "Không đeo găng tay",
+      "no-goggles": "Không đeo kính bảo hộ",
+      "helmet": "Mũ bảo hộ",
+      "vest": "Áo phản quang",
+      "boots": "Ủng bảo hộ",
+      "gloves": "Găng tay",
+      "goggles": "Kính bảo hộ",
+    };
+    if (ppeMap[type]) return ppeMap[type];
+
+    // 2. Nhóm an toàn tư thế & độ cao
+    const heightMap = {
+      "fall_detected": "Phát hiện té ngã / Bất động",
+      "zone_intrusion": "Xâm nhập vùng nguy hiểm",
+      "on_scaffold_no_harness": "Trên giàn giáo không đeo dây an toàn",
+      "on_scaffold_unhooked": "Dây an toàn chưa móc chốt neo",
+      "tool_drop_hazard": "Nguy cơ rơi dụng cụ từ trên cao",
+    };
+    if (heightMap[type]) return heightMap[type];
+
+    // 3. Nhóm quan hệ ngữ nghĩa thị giác & va chạm máy móc (Scene Graph & Relation Reasoning)
+    if (type.startsWith("relation_")) {
+      const rel = type.replace(/^relation_/, "");
+
+      // 3.1. Va chạm khẩn cấp có thời gian va chạm TTC: relation_imminent_collision_with_(ttc_1.4s)
+      const ttcMatch = rel.match(/ttc[_\s]*([0-9.]+s?)/i);
+      if (rel.includes("collision") || rel.includes("imminent")) {
+        if (ttcMatch) {
+          const sec = ttcMatch[1].endsWith("s") ? ttcMatch[1] : `${ttcMatch[1]}s`;
+          return `Nguy cơ va chạm khẩn cấp (TTC ${sec})`;
+        }
+        return "Nguy cơ va chạm phương tiện";
+      }
+
+      // 3.2. Điểm mù và luồng di chuyển
+      if (rel.includes("blind_spot")) {
+        return "Đứng trong điểm mù phương tiện";
+      }
+      if (rel.includes("path_of") || rel.includes("walking_in_path")) {
+        return "Cắt ngang đường di chuyển của xe";
+      }
+
+      // 3.3. Vùng nguy hiểm & máy móc đang vận hành
+      if (rel.includes("danger_zone") || rel.includes("approaching")) {
+        return "Tiếp cận vùng nguy hiểm máy móc";
+      }
+
+      // 3.4. Dưới tải trọng treo
+      if (rel.includes("working_underneath") || rel.includes("underneath")) {
+        return "Làm việc dưới vật nâng / tải treo";
+      }
+
+      // 3.5. Giàn giáo & dây đai an toàn
+      if (rel.includes("unhooked")) {
+        return "Chưa chốt dây an toàn vào điểm neo";
+      }
+      if (rel.includes("leaning")) {
+        return "Nghiêng người nguy hiểm ngoài lan can";
+      }
+      if (rel.includes("riding_on")) {
+        return "Đu bám trái phép trên xe";
+      }
+      if (rel.includes("climbing")) {
+        return "Leo trèo giàn giáo không an toàn";
+      }
+      if (rel.includes("standing_on")) {
+        return "Đang đứng thao tác trên giàn giáo";
+      }
+      if (rel.includes("wearing")) {
+        return "Đang mặc trang bị bảo hộ";
+      }
+
+      // Fallback dịch ngữ cảnh nếu có
+      const cleanRel = rel.replace(/_/g, " ");
+      return `Cảnh báo quan hệ: ${cleanRel}`;
     }
+
+    return type.replace(/_/g, " ");
+  };
+
+  // Map tên vi phạm & mức độ rủi ro (badge, màu sắc, border, category pill)
+  const getViolationBadge = (type, fallbackLabel = "") => {
+    const label = formatViolationLabel(type, fallbackLabel);
+    const t = String(type || "").toLowerCase();
+
+    // 1. NHÓM VI PHẠM TRỰC TIẾP (MÀU ĐỎ 🔴)
+    // Hành vi vi phạm kỷ luật an toàn lao động bắt buộc hoặc sự cố nghiêm trọng đã xảy ra
+    const isDirectViolation = (
+      t === "no-helmet" ||
+      t === "no-vest" ||
+      t === "on_scaffold_no_harness" ||
+      t === "zone_intrusion" ||
+      t.includes("fall")
+    );
+
+    if (isDirectViolation) {
+      return {
+        label,
+        category: "VI PHẠM",
+        pillClass: "pill-violation",
+        border: "border-danger",
+        textCol: "#fb7185",
+        level: "violation",
+      };
+    }
+
+    // 2. NHÓM CẢNH BÁO NGUY CƠ TIỀM ẨN (MÀU VÀNG CAM 🟠/🟡)
+    // Tình huống rủi ro, dự báo va chạm, điểm mù, khu vực nguy hiểm, vật rơi, dây chưa neo
+    const isHazard = (
+      t.startsWith("relation_") ||
+      t === "tool_drop_hazard" ||
+      t === "on_scaffold_unhooked" ||
+      t.includes("collision") ||
+      t.includes("blind_spot") ||
+      t.includes("path_of") ||
+      t.includes("danger_zone") ||
+      t.includes("underneath") ||
+      t.includes("drop") ||
+      t.includes("leaning") ||
+      t.includes("riding_on")
+    );
+
+    if (isHazard) {
+      return {
+        label,
+        category: "NGUY CƠ",
+        pillClass: "pill-hazard",
+        border: "border-warning",
+        textCol: "#fbbf24",
+        level: "hazard",
+      };
+    }
+
+    // 3. NHÓM NHẮC NHỞ TRANG BỊ PHỤ TRỢ (MÀU XANH DƯƠNG 🔵)
+    const isNotice = (
+      t === "no-gloves" ||
+      t === "no-boots" ||
+      t === "no-goggles"
+    );
+
+    if (isNotice) {
+      return {
+        label,
+        category: "NHẮC NHỞ",
+        pillClass: "pill-notice",
+        border: "border-notice",
+        textCol: "#93c5fd",
+        level: "notice",
+      };
+    }
+
+    // 4. Mặc định / Trạng thái khác
+    return {
+      label,
+      category: "THÔNG BÁO",
+      pillClass: "pill-notice",
+      border: "border-safe",
+      textCol: "var(--text-body)",
+      level: "info",
+    };
   };
 
   const filteredLogs = violationLog.filter((log) => {
     if (logFilter === "snapshot") return !!log.snapshot_url;
-    if (logFilter === "critical") return log.type === "no-helmet";
+    if (logFilter === "violation") {
+      const b = getViolationBadge(log.type, log.label);
+      return b.level === "violation";
+    }
+    if (logFilter === "hazard") {
+      const b = getViolationBadge(log.type, log.label);
+      return b.level === "hazard";
+    }
     return true;
   });
+
+  // Thống kê phân loại sự cố chính xác 100% từ danh sách nhật ký thực tế
+  const analyticsSummary = useMemo(() => {
+    if (violationLog.length > 0) {
+      const total = violationLog.length;
+      let helmetCount = 0;
+      let vestCount = 0;
+      let hazardCount = 0;
+      let noticeCount = 0;
+
+      violationLog.forEach((item) => {
+        const t = String(item.type || "").toLowerCase();
+        if (t === "no-helmet") {
+          helmetCount++;
+        } else if (t === "no-vest") {
+          vestCount++;
+        } else if (
+          t.startsWith("relation_") ||
+          t === "tool_drop_hazard" ||
+          t === "on_scaffold_unhooked" ||
+          t.includes("collision") ||
+          t.includes("blind_spot") ||
+          t.includes("path_of") ||
+          t.includes("danger_zone") ||
+          t.includes("underneath")
+        ) {
+          hazardCount++;
+        } else if (t === "no-boots" || t === "no-gloves" || t === "no-goggles") {
+          noticeCount++;
+        } else {
+          // Các vi phạm khác (giàn giáo, ngã...)
+          hazardCount++;
+        }
+      });
+
+      return {
+        total,
+        helmetCount,
+        vestCount,
+        hazardCount,
+        noticeCount,
+      };
+    }
+
+    // Fallback nếu nhật ký trống thì lấy từ stats backend
+    const total = stats.total_violations || 0;
+    const helmetCount = stats.class_stats ? (stats.class_stats["no-helmet"] || 0) : 0;
+    const vestCount = stats.class_stats ? (stats.class_stats["no-vest"] || 0) : 0;
+    const noticeCount = stats.class_stats
+      ? (stats.class_stats["no-boots"] || 0) + (stats.class_stats["no-gloves"] || 0) + (stats.class_stats["no-goggles"] || 0)
+      : 0;
+    const catHazards = stats.category_stats ? stats.category_stats.hazard : 0;
+    const hazardCount = Math.max(0, catHazards || (total - helmetCount - vestCount - noticeCount));
+
+    return {
+      total,
+      helmetCount,
+      vestCount,
+      hazardCount,
+      noticeCount,
+    };
+  }, [violationLog, stats]);
 
   return (
     <div className="cctv-app">
@@ -695,11 +920,14 @@ function App() {
               <button className={`filter-chip ${logFilter === "all" ? "active" : ""}`} onClick={() => setLogFilter("all")}>
                 Tất Cả
               </button>
-              <button className={`filter-chip ${logFilter === "critical" ? "active" : ""}`} onClick={() => setLogFilter("critical")}>
-                Không Mũ
+              <button className={`filter-chip ${logFilter === "violation" ? "active" : ""}`} onClick={() => setLogFilter("violation")}>
+                🔴 Vi Phạm
+              </button>
+              <button className={`filter-chip ${logFilter === "hazard" ? "active" : ""}`} onClick={() => setLogFilter("hazard")}>
+                🟠 Nguy Cơ
               </button>
               <button className={`filter-chip ${logFilter === "snapshot" ? "active" : ""}`} onClick={() => setLogFilter("snapshot")}>
-                Có Ảnh
+                📷 Có Ảnh
               </button>
             </div>
 
@@ -711,7 +939,7 @@ function App() {
                 </div>
               ) : (
                 filteredLogs.map((log, idx) => {
-                  const b = getViolationBadge(log.type);
+                  const b = getViolationBadge(log.type, log.label);
                   const time = new Date(log.timestamp).toLocaleTimeString('vi-VN');
                   return (
                     <div key={`${log.id || 'log'}-${idx}`} className={`incident-row ${b.border}`}>
@@ -726,7 +954,10 @@ function App() {
                       )}
                       <div className="incident-details">
                         <div className="incident-line1">
-                          <span className="incident-tag" style={{ color: b.textCol }}>{b.label}</span>
+                          <div style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0, flex: 1, flexWrap: "wrap" }}>
+                            <span className={`incident-badge-pill ${b.pillClass}`}>{b.category}</span>
+                            <span className="incident-tag" style={{ color: b.textCol }} title={b.label}>{b.label}</span>
+                          </div>
                           <span className="incident-time">{time}</span>
                         </div>
                         <div className="incident-line2">
@@ -747,11 +978,49 @@ function App() {
               )}
             </div>
 
-            {/* Mini Analytics Bars */}
+            {/* Mini Analytics Bars: Thống kê chuẩn hóa 100% */}
             <div className="mini-analytics">
-              <MiniBar label="Không Mũ" count={stats.class_stats["no-helmet"] || 0} total={stats.total_violations || 1} col="var(--status-danger)" />
-              <MiniBar label="Không Áo" count={stats.class_stats["no-vest"] || 0} total={stats.total_violations || 1} col="var(--status-warning)" />
-              <MiniBar label="Khác" count={(stats.class_stats["no-boots"] || 0) + (stats.class_stats["no-gloves"] || 0) + (stats.class_stats["no-goggles"] || 0)} total={stats.total_violations || 1} col="var(--status-safe)" />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "2px" }}>
+                <span style={{ fontSize: "11px", fontWeight: "700", color: "var(--text-dim)", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  Phân Bố Sự Cố
+                </span>
+                <span style={{ fontSize: "11px", fontFamily: "var(--font-mono)", color: "var(--text-head)", fontWeight: "600" }}>
+                  Tổng: {analyticsSummary.total}
+                </span>
+              </div>
+
+              <MiniBar
+                label="Không Mũ Bảo Hộ"
+                count={analyticsSummary.helmetCount}
+                total={analyticsSummary.total || 1}
+                col="#fb7185"
+                badgeText="VI PHẠM"
+                badgeClass="pill-violation"
+              />
+              <MiniBar
+                label="Không Áo Phản Quang"
+                count={analyticsSummary.vestCount}
+                total={analyticsSummary.total || 1}
+                col="#fb7185"
+                badgeText="VI PHẠM"
+                badgeClass="pill-violation"
+              />
+              <MiniBar
+                label="Nguy Cơ Va Chạm & Điểm Mù"
+                count={analyticsSummary.hazardCount}
+                total={analyticsSummary.total || 1}
+                col="#fbbf24"
+                badgeText="NGUY CƠ"
+                badgeClass="pill-hazard"
+              />
+              <MiniBar
+                label="Nhắc Nhở Bảo Hộ Khác"
+                count={analyticsSummary.noticeCount}
+                total={analyticsSummary.total || 1}
+                col="#93c5fd"
+                badgeText="NHẮC NHỞ"
+                badgeClass="pill-notice"
+              />
             </div>
           </div>
         </div>
@@ -895,6 +1164,8 @@ function App() {
                 <span style={{ fontSize: "12px", color: "var(--text-dim)" }}>Chọn nhanh tình huống thử nghiệm:</span>
                 <div className="whatif-quick-selector">
                   {[
+                    { type: "relation_imminent_collision_with_vehicle", label: "🚜 Va Chạm Xe Cơ Giới" },
+                    { type: "relation_standing_in_blind_spot_of_vehicle", label: "🙈 Điểm Mù Máy Móc" },
                     { type: "tool_drop_hazard", label: "🔨 Rơi Dụng Cụ" },
                     { type: "on_scaffold_unhooked", label: "🧗 Không Móc Dây Neo" },
                     { type: "fall_detected", label: "🚨 Té Ngã Bất Động" },
@@ -931,7 +1202,7 @@ function App() {
                         <span>⚠️ {whatIfScenario.title}</span>
                       </div>
                       <div style={{ fontSize: "12px", color: "var(--text-dim)", marginTop: "4px" }}>
-                        Mã vi phạm: <strong style={{ color: "#fff" }}>{whatIfScenario.hazard_type}</strong> • Tiêu chuẩn: {whatIfScenario.osha_standard}
+                        Loại nguy cơ: <strong style={{ color: "#fff" }}>{formatViolationLabel(whatIfScenario.hazard_type)}</strong> <span style={{ opacity: 0.65 }}>({whatIfScenario.hazard_type})</span> • Tiêu chuẩn: {whatIfScenario.osha_standard}
                       </div>
                       {whatIfScenario.statistical_basis && (
                         <div style={{ fontSize: "11px", color: "#94a3b8", marginTop: "4px", fontStyle: "italic" }}>
@@ -1088,16 +1359,34 @@ function RulePill({ name, active, detected, onClick }) {
 }
 
 // Sub-Component: Mini Bar
-function MiniBar({ label, count, total, col }) {
-  const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+function MiniBar({ label, count, total, col, badgeText, badgeClass }) {
+  const rawPct = total > 0 ? (count / total) * 100 : 0;
+  // Làm tròn thông minh: hiển thị 1 chữ số thập phân nếu nhỏ hơn 10% và có số lẻ, ngược lại làm tròn nguyên
+  const displayPct = rawPct === 0 ? "0" : (rawPct >= 10 || Number.isInteger(rawPct) ? Math.round(rawPct) : rawPct.toFixed(1));
+
   return (
     <div className="bar-row">
       <div className="bar-label-line">
-        <span>{label}</span>
-        <span style={{ fontFamily: "var(--font-mono)" }}>{count} ({pct}%)</span>
+        <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+          {badgeText && (
+            <span className={`incident-badge-pill ${badgeClass}`} style={{ fontSize: "8px", padding: "1px 4px" }}>
+              {badgeText}
+            </span>
+          )}
+          <span>{label}</span>
+        </div>
+        <span style={{ fontFamily: "var(--font-mono)", fontSize: "11px" }}>
+          {count} ({displayPct}%)
+        </span>
       </div>
       <div className="bar-track">
-        <div className="bar-val" style={{ width: `${pct}%`, background: col }} />
+        <div
+          className="bar-val"
+          style={{
+            width: `${count > 0 ? Math.min(100, Math.max(3, rawPct)) : 0}%`,
+            background: col
+          }}
+        />
       </div>
     </div>
   );

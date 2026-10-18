@@ -395,8 +395,8 @@ class WhatIfAuditor:
                 statistical_basis=stat_basis,
             )
 
-        # 5. KỊCH BẢN: VA CHẠM PHƯƠNG TIỆN CƠ GIỚI & ĐIỂM MÙ (STRUCK-BY VEHICLE / BLIND SPOT)
-        elif any(k in v_norm for k in ["blind_spot", "struck_by", "vehicle", "forklift", "crane", "machinery"]):
+        # 5. KỊCH BẢN: VA CHẠM PHƯƠNG TIỆN CƠ GIỚI & ĐIỂM MÙ (STRUCK-BY VEHICLE / BLIND SPOT / COLLISION)
+        elif any(k in v_norm for k in ["blind_spot", "struck_by", "vehicle", "forklift", "crane", "machinery", "collision", "ttc", "path_of"]):
             return WhatIfScenario(
                 scenario_id=scen_id,
                 title="Xung Đột Người - Xe: Đứng Trong Điểm Mù Hoặc Cắt Ngang Đường Xe Cơ Giới",

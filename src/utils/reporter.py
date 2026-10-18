@@ -10,6 +10,8 @@ from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 import pandas as pd
 
+from src.utils.text_utils import get_violation_vietnamese_label
+
 logger = logging.getLogger("ReportGenerator")
 
 REPORTS_DIR = os.path.abspath("data/reports")
@@ -42,15 +44,6 @@ def generate_violation_report(
     now = datetime.now()
     timestamp_str = now.strftime("%Y%m%d_%H%M%S")
 
-    # Map nhãn hiển thị tiếng Việt
-    violation_labels = {
-        "no-helmet": "Không đội mũ bảo hộ",
-        "no-vest": "Không mặc áo phản quang",
-        "no-gloves": "Không đeo găng tay",
-        "no-boots": "Không đi ủng bảo hộ",
-        "no-goggles": "Không đeo kính bảo hộ"
-    }
-
     # Lọc dữ liệu theo period
     filtered_list = []
     for item in violations_data:
@@ -70,7 +63,7 @@ def generate_violation_report(
             "Mã sự kiện": item.get("id", ""),
             "Thời gian vi phạm": item_dt.strftime("%Y-%m-%d %H:%M:%S"),
             "Loại vi phạm (Mã)": item.get("type", ""),
-            "Tên vi phạm": violation_labels.get(item.get("type", ""), item.get("type", "")),
+            "Tên vi phạm": get_violation_vietnamese_label(item.get("type", "")),
             "Độ tin cậy (%)": round(float(item.get("confidence", 0)) * 100, 1),
             "Ảnh snapshot": item.get("snapshot_url", "N/A")
         })

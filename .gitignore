@@ -91,3 +91,7 @@ data/reports/
 # Temporary dev scripts
 setup_folders.py
 search_results.py
+
+# Temporary Office lock files
+~$*
+

@@ -5,8 +5,6 @@
     "telegram_chat_id": "",
     "webhook_enabled": false,
     "webhook_url": "",
-    "gemini_api_key": "",
-    "vlm_provider": "offline_expert",
     "snapshot_cooldown": 15,
     "notify_violations": [
       "no-helmet",
@@ -28,13 +26,17 @@
       "goggles": false
     },
     "advanced_features": {
-      "danger_zones_enabled": false,
+      "danger_zones_enabled": true,
       "fall_detection_enabled": true,
-      "scaffold_harness_enabled": false,
+      "scaffold_harness_enabled": true,
       "risk_prediction_enabled": true,
       "physics_simulation_enabled": true,
       "drop_cone_enabled": true,
-      "ghost_fall_enabled": true
-    }
+      "ghost_fall_enabled": true,
+      "relation_reasoning_enabled": true,
+      "site_objects_enabled": true
+    },
+    "gemini_api_key": "",
+    "vlm_provider": "offline_expert"
   }
 }

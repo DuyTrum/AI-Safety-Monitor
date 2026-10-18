@@ -31,6 +31,11 @@ from .relation_engine import (
     SafetyRelationTriplet,
     RelationHazardSeverity,
 )
+from .worker_association import (
+    WorkerEntity,
+    SiteObjectEntity,
+    WorkerAssociationEngine,
+)
 
 __all__ = [
     "ZoneManager",
@@ -53,4 +58,7 @@ __all__ = [
     "SafetyRelationEngine",
     "SafetyRelationTriplet",
     "RelationHazardSeverity",
+    "WorkerEntity",
+    "SiteObjectEntity",
+    "WorkerAssociationEngine",
 ]
