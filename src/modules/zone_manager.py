@@ -50,6 +50,8 @@ class SafetyZone:
         severity: ZoneSeverity = ZoneSeverity.DANGER,
         is_active: bool = True,
         penalty_score: float = 75.0,
+        camera_id: str = "ALL",
+        max_workers: int = 0,
     ) -> None:
         """Khởi tạo một vùng an toàn/nguy hiểm ảo.
 
@@ -61,6 +63,8 @@ class SafetyZone:
             severity: Mức độ nghiêm trọng (WARNING / DANGER / CRITICAL).
             is_active: Trạng thái kích hoạt giám sát của vùng.
             penalty_score: Điểm phạt rủi ro khi công nhân xâm nhập (0 - 100).
+            camera_id: Mã kênh camera áp dụng ("ALL" hoặc "CAM-01", "CAM-02"...).
+            max_workers: Giới hạn số công nhân tối đa trong vùng (0 = vùng cấm xâm nhập, >0 = cảnh báo khi vượt ngưỡng).
         """
         self.zone_id: str = zone_id
         self.name: str = name
@@ -69,7 +73,15 @@ class SafetyZone:
         self.severity: ZoneSeverity = severity
         self.is_active: bool = is_active
         self.penalty_score: float = penalty_score
+        self.camera_id: str = (camera_id or "ALL").strip()
+        self.max_workers: int = max(0, int(max_workers or 0))
         self._np_points = np.array(points, dtype=np.int32).reshape((-1, 1, 2))
+
+    def matches_camera(self, camera_id: Optional[str] = None) -> bool:
+        """Kiểm tra vùng này có áp dụng cho kênh camera_id hay không."""
+        if not camera_id or not self.camera_id or self.camera_id.upper() == "ALL":
+            return True
+        return self.camera_id.upper() == camera_id.strip().upper()
 
     def update_points(self, points: List[Tuple[int, int]]) -> None:
         """Cập nhật tọa độ các đỉnh của đa giác."""
@@ -114,6 +126,8 @@ class SafetyZone:
             "severity": self.severity.value,
             "is_active": self.is_active,
             "penalty_score": self.penalty_score,
+            "camera_id": self.camera_id,
+            "max_workers": self.max_workers,
         }
 
     @classmethod
@@ -127,6 +141,8 @@ class SafetyZone:
             severity=ZoneSeverity(data.get("severity", ZoneSeverity.DANGER.value)),
             is_active=data.get("is_active", True),
             penalty_score=float(data.get("penalty_score", 75.0)),
+            camera_id=str(data.get("camera_id", "ALL") or "ALL"),
+            max_workers=int(data.get("max_workers", 0) or 0),
         )
 
 
@@ -177,7 +193,7 @@ class ZoneManager:
         return list(self.zones.values())
 
     def check_bbox_intrusion(
-        self, bbox: Tuple[int, int, int, int]
+        self, bbox: Tuple[int, int, int, int], camera_id: str = "ALL"
     ) -> List[Tuple[SafetyZone, float]]:
         """Kiểm tra xem vị trí chân công nhân có xâm nhập vùng cấm hay không.
 
@@ -185,6 +201,7 @@ class ZoneManager:
 
         Args:
             bbox: Tọa độ bounding box (x1, y1, x2, y2) của người.
+            camera_id: Mã kênh camera hiện tại để lọc vùng tương ứng.
 
         Returns:
             List[Tuple[SafetyZone, float]]: Danh sách các vùng bị xâm nhập kèm khoảng cách.
@@ -193,7 +210,11 @@ class ZoneManager:
         intrusions = []
 
         for zone in self.zones.values():
-            if not zone.is_active:
+            if not zone.is_active or not zone.matches_camera(camera_id):
+                continue
+            # Nếu vùng được cấu hình max_workers > 0 thì đây là vùng kiểm soát tải trọng quân số
+            # (sẽ được kiểm tra bởi evaluate_overcrowding thay vì cấm tuyệt đối 0 người)
+            if zone.max_workers > 0:
                 continue
             dist = zone.distance_to_point(foot_point)
             if dist >= 0:
@@ -203,13 +224,17 @@ class ZoneManager:
         return intrusions
 
     def check_proximity_warning(
-        self, bbox: Tuple[int, int, int, int], buffer_distance_px: float = 40.0
+        self,
+        bbox: Tuple[int, int, int, int],
+        buffer_distance_px: float = 40.0,
+        camera_id: str = "ALL",
     ) -> List[Tuple[SafetyZone, float]]:
         """Kiểm tra công nhân có đang tiến sát mép vùng nguy hiểm hay không (Buffer Zone).
 
         Args:
             bbox: Tọa độ bounding box (x1, y1, x2, y2) của người.
             buffer_distance_px: Khoảng cách an toàn tối thiểu tính bằng pixel.
+            camera_id: Mã kênh camera hiện tại.
 
         Returns:
             List[Tuple[SafetyZone, float]]: Các vùng mà công nhân đang ở cự ly nguy hiểm.
@@ -218,7 +243,7 @@ class ZoneManager:
         warnings = []
 
         for zone in self.zones.values():
-            if not zone.is_active:
+            if not zone.is_active or not zone.matches_camera(camera_id):
                 continue
             dist = zone.distance_to_point(foot_point)
             # dist < 0 nghĩa là ở ngoài, nếu abs(dist) <= buffer_distance_px thì là sát mép
@@ -227,12 +252,20 @@ class ZoneManager:
 
         return warnings
 
-    def draw_zones_on_frame(self, frame: np.ndarray, alpha: float = 0.28) -> np.ndarray:
+    def draw_zones_on_frame(
+        self,
+        frame: np.ndarray,
+        alpha: float = 0.28,
+        camera_id: str = "ALL",
+        occupancy_map: Optional[Dict[str, int]] = None,
+    ) -> np.ndarray:
         """Vẽ các vùng nguy hiểm bán trong suốt và nhãn lên khung hình OpenCV.
 
         Args:
             frame: Ảnh gốc OpenCV BGR.
             alpha: Độ trong suốt của lớp phủ màu (0.0 đến 1.0).
+            camera_id: Mã kênh camera hiện tại để chỉ vẽ các vùng thuộc kênh đó.
+            occupancy_map: Bản đồ số lượng công nhân hiện tại trong từng zone_id.
 
         Returns:
             np.ndarray: Ảnh đã được vẽ các vùng nguy hiểm.
@@ -242,12 +275,15 @@ class ZoneManager:
 
         overlay = frame.copy()
         h, w = frame.shape[:2]
+        occ = occupancy_map or {}
 
         for zone in self.zones.values():
-            if not zone.is_active or len(zone.points) < 3:
+            if not zone.is_active or not zone.matches_camera(camera_id) or len(zone.points) < 3:
                 continue
 
-            color = self.SEVERITY_COLORS.get(zone.severity, (0, 0, 255))
+            cur_workers = occ.get(zone.zone_id, 0)
+            is_overcrowded = zone.max_workers > 0 and cur_workers > zone.max_workers
+            color = (0, 0, 235) if is_overcrowded else self.SEVERITY_COLORS.get(zone.severity, (0, 0, 255))
             pts = zone._np_points
 
             # 1. Vẽ đa giác đặc lên lớp overlay
@@ -264,7 +300,10 @@ class ZoneManager:
             else:
                 cx, cy = zone.points[0]
 
-            label = f"[ZONE] {strip_accents(zone.name).upper()}"
+            if zone.max_workers > 0:
+                label = f"[ZONE] {strip_accents(zone.name).upper()} ({cur_workers}/{zone.max_workers})"
+            else:
+                label = f"[ZONE] {strip_accents(zone.name).upper()}"
             (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
             tx = max(5, min(w - tw - 5, cx - tw // 2))
             ty = max(20, min(h - 10, cy + th // 2))

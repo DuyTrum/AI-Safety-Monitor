@@ -37,6 +37,23 @@ def strip_accents(text: str) -> str:
     return clean_text
 
 
+VIOLATION_VIETNAMESE_LABELS: dict[str, str] = {
+    "no-helmet": "Không đội mũ bảo hộ",
+    "no-vest": "Không mặc áo phản quang",
+    "no-boots": "Không đi ủng bảo hộ",
+    "no-gloves": "Không đeo găng tay bảo hộ",
+    "no-goggles": "Không đeo kính bảo hộ",
+    "fall_detected": "Phát hiện té ngã / Bất động",
+    "zone_intrusion": "Xâm nhập vùng nguy hiểm / Hố móng",
+    "on_scaffold_no_harness": "Trên giàn giáo không đeo dây an toàn",
+    "on_scaffold_unhooked": "Dây an toàn chưa móc chốt neo",
+    "tool_drop_hazard": "Nguy cơ rơi dụng cụ từ trên cao",
+    "fire_smoke_detected": "Phát hiện khói / lửa / tia lửa hàn",
+    "zone_overcrowding": "Quá tải quân số trong vùng hạn chế",
+    "phone_usage_hazard": "Sử dụng điện thoại trong vùng nguy hiểm",
+}
+
+
 def get_violation_vietnamese_label(violation_type: str) -> str:
     """Chuẩn hóa mã vi phạm thành tên tiếng Việt chuẩn mực cho nhật ký, cảnh báo và báo cáo.
 
@@ -51,27 +68,8 @@ def get_violation_vietnamese_label(violation_type: str) -> str:
 
     v_str = str(violation_type).strip()
 
-    # 1. Nhóm vi phạm trang bị PPE tiêu chuẩn
-    ppe_map = {
-        "no-helmet": "Không đội mũ bảo hộ",
-        "no-vest": "Không mặc áo phản quang",
-        "no-boots": "Không đi ủng bảo hộ",
-        "no-gloves": "Không đeo găng tay bảo hộ",
-        "no-goggles": "Không đeo kính bảo hộ",
-    }
-    if v_str in ppe_map:
-        return ppe_map[v_str]
-
-    # 2. Nhóm an toàn độ cao & tư thế bất thường
-    height_map = {
-        "fall_detected": "Phát hiện té ngã / Bất động",
-        "zone_intrusion": "Xâm nhập vùng nguy hiểm / Hố móng",
-        "on_scaffold_no_harness": "Trên giàn giáo không đeo dây an toàn",
-        "on_scaffold_unhooked": "Dây an toàn chưa móc chốt neo",
-        "tool_drop_hazard": "Nguy cơ rơi dụng cụ từ trên cao",
-    }
-    if v_str in height_map:
-        return height_map[v_str]
+    if v_str in VIOLATION_VIETNAMESE_LABELS:
+        return VIOLATION_VIETNAMESE_LABELS[v_str]
 
     # 3. Nhóm quan hệ ngữ nghĩa thị giác & tương tác máy móc (Scene Graph & Relation Reasoning)
     if v_str.startswith("relation_"):

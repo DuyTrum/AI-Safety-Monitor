@@ -1,0 +1,103 @@
+@startuml 01_Use_Case_AI_Safety_Monitor
+' ================================================================
+' Hình 3.1 - Sơ đồ Use Case tổng thể hệ thống AI Safety Monitor
+' Đồng bộ 100% với Bảng 3.1 (5 tác nhân) và Bảng 3.2 (UC-01..UC-12)
+' ================================================================
+left to right direction
+skinparam dpi 220
+skinparam backgroundColor #FFFFFF
+skinparam monochrome true
+skinparam shadowing false
+skinparam roundcorner 0
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam defaultFontColor #000000
+skinparam packageStyle rectangle
+skinparam actorStyle stickman
+skinparam nodesep 16
+skinparam ranksep 58
+skinparam ArrowColor #000000
+skinparam ArrowThickness 1
+skinparam ArrowFontSize 11
+skinparam TitleFontSize 16
+skinparam TitleFontStyle bold
+
+title SƠ ĐỒ USE CASE TỔNG THỂ HỆ THỐNG AI SAFETY MONITOR
+
+actor "Người xem\n(Viewer)" as VW
+actor "Cán bộ An toàn HSE\n(Safety Officer)" as SO
+actor "Quản trị viên Hệ thống\n(System Admin)" as SA
+
+SO -up-|> VW
+SA -up-|> SO
+
+rectangle "AI SAFETY MONITOR SYSTEM" as SYS {
+
+    package "Nhóm 1: Giám sát và Cảnh báo" as G1 {
+        usecase "UC-01: Giám sát đa kênh\ncamera thời gian thực" as UC01
+        usecase "UC-02: Theo dõi chỉ số tuân thủ,\nnhãn PPE và số công nhân" as UC02
+        usecase "UC-03: Nhận cảnh báo tức thời\n(Giao diện & Telegram/Webhook)" as UC03
+    }
+
+    package "Nhóm 2: Bằng chứng và Báo cáo" as G2 {
+        usecase "UC-04: Tra cứu, lọc và xóa\nlịch sử vi phạm" as UC04
+        usecase "UC-05: Xem ảnh bằng chứng\nvà phát băng DVR 6 giây" as UC05
+        usecase "UC-06: Cập nhật trạng thái\nxử lý vi phạm" as UC06
+        usecase "UC-07: Xuất báo cáo nghiệm thu\nExcel, ZIP và CSV" as UC07
+        usecase "UC-08: Phân tích bản đồ nhiệt\nvà kịch bản What-If" as UC08
+    }
+
+    package "Nhóm 3: Cấu hình và Vùng cấm" as G3 {
+        usecase "UC-09: Cấu hình quy tắc PPE,\n7 tính năng AI và cảnh báo" as UC09
+        usecase "UC-10: Quản lý kênh camera\nvà vẽ vùng nguy hiểm đa giác" as UC10
+    }
+
+    package "Nhóm 4: Quản trị và Kiểm toán" as G4 {
+        usecase "UC-11: Đăng nhập, quản lý người\ndùng và phân quyền RBAC" as UC11
+        usecase "UC-12: Tra cứu, xác minh và xuất\nNhật ký Kiểm toán" as UC12
+    }
+
+    UC01 ..> UC02 : <<include>>
+    UC01 <.. UC03 : <<extend>> [vi phạm mới, hết Cooldown 15s]
+    UC04 <.. UC05 : <<extend>> [chọn bản ghi]
+    UC04 <.. UC06 : <<extend>> [đổi trạng thái]
+}
+
+actor "Bộ xử lý AI tự động\n(Backend Worker)" as AIW
+actor "Dịch vụ bên ngoài\n(Telegram, Webhook, Gemini)" as EXT
+
+note bottom of AIW
+  Xử lý AI tự động (5 mô hình):
+  • Đọc khung hình OpenCV (<=960px)
+  • YOLO11s Base + PPE + WG-SAHI
+  • YOLOv8s Machinery + CLIP ViT-B/32
+  • YOLO11n-Pose (17 khớp xương)
+  • Tracker, lọc 5 khung & Cooldown 15s
+  • Chụp ảnh, ghi DVR 6s & phát cảnh báo
+end note
+
+' --- Người xem (chỉ đọc + đăng nhập) ---
+VW --> UC01
+VW --> UC04
+VW --> UC07
+VW --> UC08
+VW --> UC11
+
+' --- Cán bộ An toàn HSE (kế thừa Người xem) ---
+SO --> UC03
+SO --> UC06
+
+' --- Quản trị viên Hệ thống (kế thừa Cán bộ An toàn) ---
+SA --> UC09
+SA --> UC10
+SA --> UC11
+SA --> UC12
+
+' --- Bộ xử lý AI & Dịch vụ bên ngoài ---
+UC02 <-- AIW
+UC03 <-- AIW
+UC05 <-- AIW
+UC03 <-- EXT
+UC08 <-- EXT
+
+@enduml

@@ -137,6 +137,8 @@ class RobustViolationTracker:
         self.max_disappear_seconds: float = max_disappear_seconds
         self.max_distance_threshold: float = max_distance_threshold
         self.min_iou_threshold: float = min_iou_threshold
+        # Bộ nhớ chống lặp dự phòng cho cả các sự kiện không nằm trong self.tracks (vd: fall_detected, relation_*)
+        self.fallback_alerted_times: Dict[Tuple[int, str], float] = {}
 
     def update(
         self,
@@ -164,6 +166,15 @@ class RobustViolationTracker:
         for tid in expired_ids:
             logger.info(f"Đối tượng ID #{tid} đã rời khỏi khung hình hoàn toàn (> {self.max_disappear_seconds}s). Giải phóng bộ nhớ track.")
             del self.tracks[tid]
+
+        # Dọn dẹp bộ nhớ chống lặp dự phòng đã quá hạn
+        expired_keys = [
+            key
+            for key, alerted_ts in self.fallback_alerted_times.items()
+            if (timestamp - alerted_ts) > self.max_disappear_seconds
+        ]
+        for key in expired_keys:
+            del self.fallback_alerted_times[key]
 
         matched_detection_indices = set()
         matched_track_ids = set()
@@ -220,33 +231,60 @@ class RobustViolationTracker:
 
         return results
 
-    def mark_alerted(self, track_id: int, violation_type: str) -> None:
+    def mark_alerted(
+        self,
+        track_id: int,
+        violation_type: str,
+        timestamp: Optional[float] = None,
+    ) -> None:
         """Đánh dấu rằng đối tượng track_id này ĐÃ ĐƯỢC CẢNH BÁO lỗi vi phạm này.
 
         Args:
             track_id: Mã ID đối tượng.
             violation_type: Tên lỗi vi phạm (vd: no-helmet).
+            timestamp: Thời điểm đánh dấu (mặc định time.time()).
         """
+        now = timestamp if timestamp is not None else time.time()
+        self.fallback_alerted_times[(track_id, violation_type)] = now
         if track_id in self.tracks:
             self.tracks[track_id].alerted_violations.add(violation_type)
-            logger.info(f"Đã gán cờ ĐÃ CẢNH BÁO cho Đối tượng ID #{track_id} (Lỗi: {violation_type}). Sẽ KHÔNG cảnh báo lại!")
+        logger.info(
+            f"Đã gán cờ ĐÃ CẢNH BÁO cho Đối tượng ID #{track_id} (Lỗi: {violation_type}). Sẽ KHÔNG cảnh báo lại trong chu kỳ cooldown!"
+        )
 
-    def is_alerted(self, track_id: int, violation_type: str) -> bool:
+    def is_alerted(
+        self,
+        track_id: int,
+        violation_type: str,
+        cooldown_seconds: Optional[float] = None,
+        timestamp: Optional[float] = None,
+    ) -> bool:
         """Kiểm tra đối tượng track_id đã từng được cảnh báo lỗi này chưa.
 
         Args:
             track_id: Mã ID đối tượng.
             violation_type: Tên lỗi vi phạm.
+            cooldown_seconds: Thời gian giãn cách cảnh báo (mặc định max_disappear_seconds).
+            timestamp: Thời điểm kiểm tra (mặc định time.time()).
 
         Returns:
             bool: True nếu đã cảnh báo rồi, ngược lại False.
         """
-        if track_id in self.tracks:
-            return violation_type in self.tracks[track_id].alerted_violations
+        if track_id in self.tracks and violation_type in self.tracks[track_id].alerted_violations:
+            return True
+
+        key = (track_id, violation_type)
+        if key in self.fallback_alerted_times:
+            now = timestamp if timestamp is not None else time.time()
+            cooldown = cooldown_seconds if cooldown_seconds is not None else self.max_disappear_seconds
+            if (now - self.fallback_alerted_times[key]) <= cooldown:
+                return True
+            del self.fallback_alerted_times[key]
         return False
 
     def reset(self) -> None:
         """Xóa toàn bộ các track đang theo dõi."""
         self.tracks.clear()
+        self.fallback_alerted_times.clear()
         self.next_id = 1
         logger.info("Đã đặt lại toàn bộ bộ theo dõi đối tượng.")

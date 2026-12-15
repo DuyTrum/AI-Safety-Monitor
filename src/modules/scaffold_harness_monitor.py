@@ -25,6 +25,7 @@ class HeightViolationType(str, Enum):
     ON_SCAFFOLD_NO_HARNESS = "on_scaffold_no_harness"  # Trên giàn giáo nhưng không mặc dây an toàn
     ON_SCAFFOLD_UNHOOKED = "on_scaffold_unhooked"  # Có mặc dây an toàn nhưng chưa móc chốt neo
     TOOL_ON_SCAFFOLD_EDGE = "tool_on_scaffold_edge"  # Dụng cụ để sát mép giàn giáo có nguy cơ rơi
+    TOOL_DROP_HAZARD = "tool_drop_hazard"  # Nguy cơ rơi dụng cụ từ trên cao
     WORKER_IN_DROP_ZONE = "worker_in_drop_zone"  # Công nhân đứng dưới vùng nguy hiểm vật thể rơi
 
 
@@ -230,7 +231,20 @@ class ScaffoldHarnessMonitor:
         """
         hazards: List[ToolHazardEvent] = []
 
-        for tool_name, (tx1, ty1, tx2, ty2) in tool_detections:
+        non_tool_classes = {
+            "helmet", "no-helmet", "vest", "no-vest", "boots", "no-boots",
+            "gloves", "no-gloves", "goggles", "no-goggles", "person", "worker", "cell_phone",
+        }
+        for item in tool_detections:
+            if len(item) == 2:
+                tool_name, t_box = item
+            elif len(item) >= 3:
+                t_box, tool_name = item[0], str(item[1])
+            else:
+                continue
+            if str(tool_name).lower() in non_tool_classes:
+                continue
+            tx1, ty1, tx2, ty2 = t_box
             tool_center_x = (tx1 + tx2) / 2.0
             tool_bottom_y = ty2
 

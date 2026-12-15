@@ -5,14 +5,56 @@
       "name": "Khu vực Xe cơ giới / Máy đào",
       "zone_type": "machinery_proximity",
       "points": [
-        [320, 160],
-        [620, 160],
-        [620, 460],
-        [320, 460]
+        [
+          320,
+          160
+        ],
+        [
+          620,
+          160
+        ],
+        [
+          620,
+          460
+        ],
+        [
+          320,
+          460
+        ]
       ],
       "severity": "danger",
-      "is_active": true,
-      "penalty_score": 85.0
+      "is_active": false,
+      "penalty_score": 85.0,
+      "camera_id": "ALL",
+      "max_workers": 0
+    },
+    {
+      "zone_id": "zone_cam01_40058",
+      "name": "Sàn Giàn Giáo Khu A",
+      "zone_type": "restricted_access",
+      "points": [
+        [
+          210,
+          140
+        ],
+        [
+          750,
+          140
+        ],
+        [
+          780,
+          460
+        ],
+        [
+          180,
+          460
+        ]
+      ],
+      "severity": "danger",
+      "is_active": false,
+      "penalty_score": 80.0,
+      "camera_id": "CAM-01",
+      "max_workers": 1
     }
   ]
 }

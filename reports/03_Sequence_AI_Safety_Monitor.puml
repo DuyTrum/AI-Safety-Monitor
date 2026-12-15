@@ -1,0 +1,89 @@
+@startuml 03_Sequence_AI_Safety_Monitor
+' ================================================================
+' Hình 3.6 - Sơ đồ tuần tự xử lý khung hình, phát hiện vi phạm
+' và cảnh báo tức thời (Đồng bộ vé WS 30s, 5 mô hình AI, Cooldown 15s,
+' bảng violations 15 cột và DVR 6 giây).
+' ================================================================
+skinparam dpi 220
+skinparam backgroundColor #FFFFFF
+skinparam monochrome true
+skinparam shadowing false
+skinparam roundcorner 4
+skinparam responseMessageBelowArrow true
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam defaultFontColor #000000
+skinparam TitleFontSize 15
+skinparam TitleFontStyle bold
+skinparam maxMessageSize 280
+hide footbox
+
+autonumber "<b>00"
+
+title SƠ ĐỒ TUẦN TỰ XỬ LÝ KHUNG HÌNH, PHÁT HIỆN VI PHẠM VÀ CẢNH BÁO TỨC THỜI
+
+actor "Cán bộ An toàn" as SO
+participant "React 19 Dashboard" as UI
+participant "FastAPI Backend" as BE
+participant "AI Processing Worker" as AI
+database "PostgreSQL / DVR" as DB
+participant "Telegram / Webhook" as TG
+
+SO -> UI : Đăng nhập & bật Camera
+activate UI
+UI -> BE : POST /api/auth/ws-ticket → cấp vé 30s
+activate BE
+UI -> BE : Mở WS /api/ws/stream?ticket=...
+BE --> UI : 101 Switching Protocols
+BE -> AI : Khởi tạo Tracker, RiskPredictor & mở video
+
+loop Mỗi khung hình (24–30 FPS, AI stride)
+    BE -> AI : process_frame(frame, tracker, rules)
+    activate AI
+    AI -> AI : Suy luận 5 mô hình AI & bộ lọc 5 khung
+    AI --> BE : annotated_frame, detections, violations
+    deactivate AI
+
+    alt Không có vi phạm an toàn
+        BE -> BE : Cập nhật trạng thái an toàn & chỉ số KPI
+    else Có vi phạm an toàn
+        BE -> BE : Kiểm tra Deduplication & Cooldown 15s: tracker.is_alerted(tid, type, 15s)
+        alt Đang trong Cooldown (trùng lặp)
+            BE -> BE : Bỏ qua lưu trữ & cảnh báo ngoài (chỉ vẽ khung trên stream)
+        else Hết Cooldown / Vi phạm mới
+            BE -> BE : mark_alerted(); save_violation_snapshot() (JPEG Q85) & ghi RAM
+            alt PostgreSQL khả dụng
+                BE -> DB : INSERT INTO violations (15 cột) + Commit
+                activate DB
+                DB --> BE : Commit thành công (event_id)
+                deactivate DB
+            else Mất kết nối PostgreSQL
+                BE -> BE : Giữ bản ghi trong In-Memory Fallback Cache (<= 1.000 mục)
+            end
+
+            par Cảnh báo bất đồng bộ (Telegram / Webhook)
+                BE ->> TG : Async POST /sendPhoto (Ảnh + HTML) / HTTP Webhook
+                activate TG
+                TG -->> BE : Trả về 200 OK
+                TG -->> SO : Gửi thông báo cảnh báo kèm ảnh hiện trường
+                deactivate TG
+            else Ghi băng DVR 6 giây (không chặn AI)
+                BE ->> DB : Ghi băng DVR 6s (3s trước + 3s sau WebP) & UPDATE video_url
+            else Phát sự kiện qua WebSocket
+                BE ->> UI : Gửi JSON (frame Base64, violations mới, stats)
+                UI -->> SO : Hiển thị cảnh báo, cập nhật Nhật ký & âm thanh
+            end
+        end
+    end
+
+    opt Khung hình thường / đang Cooldown
+        BE ->> UI : Truyền JSON WS định kỳ (frame Base64, stats)
+    end
+end
+
+SO -> UI : Tắt Camera / đóng phiên
+UI -> BE : Đóng WebSocket, hoàn tất DVR & giải phóng VideoCapture
+deactivate BE
+deactivate UI
+
+@enduml

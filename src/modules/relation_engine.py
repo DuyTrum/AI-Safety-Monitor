@@ -333,10 +333,10 @@ class SafetyRelationEngine:
                 is_b_scaffold = "scaffold" in cls_b.lower() or "ladder" in cls_b.lower()
                 is_b_vehicle = any(
                     v in cls_b.lower()
-                    for v in ["forklift", "truck", "crane", "car", "vehicle", "machinery", "excavator", "bulldozer", "transit_vehicle"]
+                    for v in ["forklift", "truck", "car", "vehicle", "machinery", "excavator", "bulldozer", "transit_vehicle"]
                 )
                 is_b_pit = any(k in cls_b.lower() for k in ["pit", "hole", "opening", "excavation", "edge"])
-                is_b_crane = "crane" in cls_b.lower() or "load" in cls_b.lower()
+                is_b_crane = "crane" in cls_b.lower() or "load" in cls_b.lower() or "pump" in cls_b.lower()
 
                 # Trường hợp 1: Người (Person) tương tác với Giàn giáo (Scaffold)
                 if is_a_person and is_b_scaffold:
@@ -344,7 +344,7 @@ class SafetyRelationEngine:
                         pred = "standing on"
                     elif overlap_ratio > 0.2:
                         pred = "climbing on"
-                    elif dist_px < max(awidth, aheight) * 1.5:
+                    elif dist_px < max(awidth, aheight) * 1.3:
                         pred = "working underneath"
 
                 # Trường hợp 2: Móc khóa / Dây an toàn (Hook / Harness) và Giàn giáo / Điểm neo
@@ -366,14 +366,14 @@ class SafetyRelationEngine:
                         if dist_px > 1.0:
                             # Tốc độ áp sát theo hướng nối tâm (Closing velocity)
                             closing_speed = -(dx * rel_vx + dy * rel_vy) / dist_px
-                            if closing_speed > 15.0:
+                            if closing_speed > 22.0 and dist_px <= max(bwidth, bheight) * 2.2:
                                 ttc = dist_px / closing_speed
                                 if ttc <= 3.5:
                                     pred = f"imminent collision with (TTC {ttc:.1f}s)"
 
                     # 3.2. Kiểm tra khoảng cách tĩnh và điểm mù nếu chưa có TTC
                     if not pred:
-                        threshold_dist = max(awidth, aheight, bwidth, bheight) * 1.6
+                        threshold_dist = max(awidth, aheight, bwidth, bheight) * 1.15
                         if dist_px < threshold_dist or overlap_ratio > 0.05:
                             if ax2 < bx1 or ax1 > bx2 or ay2 > by2 - 40:
                                 pred = "standing in blind spot of"
@@ -382,9 +382,9 @@ class SafetyRelationEngine:
                             else:
                                 pred = "approaching danger zone of"
 
-                # Trường hợp 4: Người ở dưới Cẩu / Tải treo (Crane / Suspended Load)
+                # Trường hợp 4: Người ở ngay dưới Cẩu / Tải treo (Crane / Suspended Load)
                 if is_a_person and is_b_crane:
-                    if ay1 > by2 and (bx1 - 50 <= acenter[0] <= bx2 + 50):
+                    if ay1 > by2 and (ay1 - by2) <= max(90, int(bheight * 0.45)) and (bx1 - 20 <= acenter[0] <= bx2 + 20):
                         pred = "working underneath"
 
                 # Trường hợp 5: Người và Hố móng / Mép sàn nguy hiểm (Excavation Pit / Opening)
@@ -535,31 +535,45 @@ class SafetyRelationEngine:
         frame: np.ndarray,
         triplets: List[SafetyRelationTriplet],
         draw_arrows: bool = True,
+        max_draw: int = 2,
     ) -> np.ndarray:
-        """Vẽ trực quan hóa các mối quan hệ an toàn lên khung hình video.
+        """Vẽ trực quan hóa các mối quan hệ an toàn lên khung hình video theo cách tinh gọn.
 
         Args:
             frame: Ảnh frame OpenCV BGR.
             triplets: Danh sách bộ ba quan hệ an toàn.
-            draw_arrows: Cờ bật vẽ mũi tên vector liên kết giữa 2 đối tượng.
+            draw_arrows: Cờ bật vẽ mũi tên liên kết giữa 2 đối tượng.
+            max_draw: Giới hạn tối đa số quan hệ nguy hiểm nhất được vẽ.
 
         Returns:
-            np.ndarray: Khung hình đã được vẽ các liên kết quan hệ.
+            np.ndarray: Khung hình đã vẽ trực quan tinh gọn.
         """
-        if frame is None or not triplets:
+        if frame is None or not triplets or not draw_arrows:
             return frame
 
         out_frame = frame.copy()
 
         # Bảng màu đại diện cho các mức độ nguy hiểm
         color_map = {
-            RelationHazardSeverity.LOW: (0, 220, 0),       # Xanh lá (Bình thường / An toàn)
-            RelationHazardSeverity.MEDIUM: (0, 215, 255), # Vàng cam (Cảnh giác)
-            RelationHazardSeverity.HIGH: (0, 100, 255),   # Cam đậm (Nguy hiểm)
-            RelationHazardSeverity.CRITICAL: (0, 0, 255), # Đỏ tươi (Nguy cấp)
+            RelationHazardSeverity.LOW: (0, 220, 0),       # Xanh lá
+            RelationHazardSeverity.MEDIUM: (0, 215, 255), # Vàng cam
+            RelationHazardSeverity.HIGH: (0, 100, 255),   # Cam đậm
+            RelationHazardSeverity.CRITICAL: (0, 0, 255), # Đỏ tươi
         }
 
-        for trip in triplets:
+        # Lọc CHỈ lấy các quan hệ thực sự là mối đe dọa nghiêm trọng
+        hazards = [
+            t for t in triplets
+            if t.is_hazard and t.hazard_severity in {RelationHazardSeverity.CRITICAL, RelationHazardSeverity.HIGH}
+        ]
+        if not hazards:
+            return frame
+
+        drawn_count = 0
+        for trip in hazards:
+            if drawn_count >= max_draw:
+                break
+
             sx1, sy1, sx2, sy2 = trip.subject_bbox
             ox1, oy1, ox2, oy2 = trip.object_bbox
 
@@ -567,50 +581,31 @@ class SafetyRelationEngine:
             sc = (int((sx1 + sx2) / 2), int((sy1 + sy2) / 2))
             oc = (int((ox1 + ox2) / 2), int((oy1 + oy2) / 2))
 
-            color = color_map.get(trip.hazard_severity, (0, 255, 0))
-            thickness = 2 if trip.is_hazard else 1
+            color = color_map.get(trip.hazard_severity, (0, 0, 255))
 
-            if draw_arrows:
-                # Vẽ mũi tên định hướng tương tác: Subject -> Object
-                cv2.arrowedLine(
-                    out_frame,
-                    sc,
-                    oc,
-                    color,
-                    thickness,
-                    tipLength=0.08,
-                    line_type=cv2.LINE_AA,
-                )
+            # Vẽ đường nét mảnh 1px
+            cv2.line(out_frame, sc, oc, color, 1, cv2.LINE_AA)
 
             # Điểm đặt nhãn quan hệ (nằm giữa đoạn thẳng)
             mid_pt = (int((sc[0] + oc[0]) / 2), int((sc[1] + oc[1]) / 2))
 
-            # Nội dung nhãn: [PREDICATE] (conf)
-            prefix = "(!)" if trip.is_hazard else ""
-            label_txt = f"{prefix} {trip.predicate.upper()} ({trip.confidence:.2f})"
-            label_txt = strip_accents(label_txt)
-
-            # Tính kích thước nền text
-            (txt_w, txt_h), baseline = cv2.getTextSize(
-                label_txt, cv2.FONT_HERSHEY_SIMPLEX, 0.4, 1
+            # Nội dung nhãn ngắn gọn
+            pred_short = (
+                trip.predicate
+                .replace("imminent collision with", "VA CHAM")
+                .replace("standing in blind spot of", "DIEM MU")
+                .replace("approaching danger zone of", "VUNG NGUY HIEM")
             )
-            rx1 = mid_pt[0] - txt_w // 2 - 4
-            ry1 = mid_pt[1] - txt_h - 4
-            rx2 = rx1 + txt_w + 8
-            ry2 = ry1 + txt_h + baseline + 6
+            label_txt = strip_accents(f"! {pred_short.upper()}")
 
-            # Vẽ nền hộp và viền
-            cv2.rectangle(out_frame, (rx1, ry1), (rx2, ry2), (30, 30, 30), -1)
-            cv2.rectangle(out_frame, (rx1, ry1), (rx2, ry2), color, 1)
-            cv2.putText(
-                out_frame,
-                label_txt,
-                (rx1 + 4, ry1 + txt_h + 2),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.4,
-                (255, 255, 255),
-                1,
-                cv2.LINE_AA,
-            )
+            (txt_w, txt_h), _ = cv2.getTextSize(label_txt, cv2.FONT_HERSHEY_SIMPLEX, 0.35, 1)
+            rx1 = mid_pt[0] - txt_w // 2 - 2
+            ry1 = mid_pt[1] - txt_h - 2
+            rx2 = rx1 + txt_w + 4
+            ry2 = ry1 + txt_h + 4
+
+            cv2.rectangle(out_frame, (rx1, ry1), (rx2, ry2), (20, 20, 20), -1)
+            cv2.putText(out_frame, label_txt, (rx1 + 2, ry2 - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.35, color, 1, cv2.LINE_AA)
+            drawn_count += 1
 
         return out_frame

@@ -1,0 +1,515 @@
+{
+  "hardware": "NVIDIA GeForce RTX 2060 SUPER",
+  "method_1a_detector_benchmark": {
+    "YOLO11s_100ep": {
+      "overall_precision": 0.4597,
+      "overall_recall": 0.6533,
+      "overall_mAP50": 0.5533,
+      "overall_mAP50_95": 0.3422,
+      "overall_f1": 0.5298,
+      "core_ppe_precision": 0.8484,
+      "core_ppe_recall": 0.9688,
+      "core_ppe_mAP50": 0.9687,
+      "inference_ms": 6.6,
+      "total_ms": 7.85,
+      "inference_fps": 151.6,
+      "per_class": {
+        "boots": {
+          "precision": 0.8441,
+          "recall": 0.9951,
+          "mAP50": 0.9801,
+          "mAP50_95": 0.7797
+        },
+        "gloves": {
+          "precision": 0.2582,
+          "recall": 0.3162,
+          "mAP50": 0.2835,
+          "mAP50_95": 0.1435
+        },
+        "goggles": {
+          "precision": 0.4831,
+          "recall": 0.7215,
+          "mAP50": 0.612,
+          "mAP50_95": 0.2642
+        },
+        "helmet": {
+          "precision": 0.8845,
+          "recall": 0.954,
+          "mAP50": 0.9629,
+          "mAP50_95": 0.6462
+        },
+        "no-boots": {
+          "precision": 0.1437,
+          "recall": 0.2632,
+          "mAP50": 0.1371,
+          "mAP50_95": 0.1096
+        },
+        "no-gloves": {
+          "precision": 0.0626,
+          "recall": 0.0968,
+          "mAP50": 0.0682,
+          "mAP50_95": 0.0251
+        },
+        "no-goggles": {
+          "precision": 0.3356,
+          "recall": 0.75,
+          "mAP50": 0.47,
+          "mAP50_95": 0.1735
+        },
+        "no-helmet": {
+          "precision": 0.237,
+          "recall": 0.6429,
+          "mAP50": 0.3069,
+          "mAP50_95": 0.1309
+        },
+        "no-vest": {
+          "precision": 0.5322,
+          "recall": 0.8362,
+          "mAP50": 0.7494,
+          "mAP50_95": 0.3765
+        },
+        "vest": {
+          "precision": 0.8166,
+          "recall": 0.9574,
+          "mAP50": 0.9631,
+          "mAP50_95": 0.773
+        }
+      }
+    },
+    "YOLO11s_150ep_Best": {
+      "overall_precision": 0.461,
+      "overall_recall": 0.7009,
+      "overall_mAP50": 0.5443,
+      "overall_mAP50_95": 0.338,
+      "overall_f1": 0.5384,
+      "core_ppe_precision": 0.8644,
+      "core_ppe_recall": 0.9679,
+      "core_ppe_mAP50": 0.9667,
+      "inference_ms": 6.57,
+      "total_ms": 7.8,
+      "inference_fps": 152.2,
+      "per_class": {
+        "boots": {
+          "precision": 0.8577,
+          "recall": 0.9976,
+          "mAP50": 0.9809,
+          "mAP50_95": 0.7946
+        },
+        "gloves": {
+          "precision": 0.1943,
+          "recall": 0.2794,
+          "mAP50": 0.278,
+          "mAP50_95": 0.1493
+        },
+        "goggles": {
+          "precision": 0.426,
+          "recall": 0.6902,
+          "mAP50": 0.5297,
+          "mAP50_95": 0.2463
+        },
+        "helmet": {
+          "precision": 0.8889,
+          "recall": 0.9524,
+          "mAP50": 0.9587,
+          "mAP50_95": 0.6474
+        },
+        "no-boots": {
+          "precision": 0.1435,
+          "recall": 0.5789,
+          "mAP50": 0.1419,
+          "mAP50_95": 0.1165
+        },
+        "no-gloves": {
+          "precision": 0.1264,
+          "recall": 0.2903,
+          "mAP50": 0.0836,
+          "mAP50_95": 0.035
+        },
+        "no-goggles": {
+          "precision": 0.3417,
+          "recall": 0.7159,
+          "mAP50": 0.4272,
+          "mAP50_95": 0.1544
+        },
+        "no-helmet": {
+          "precision": 0.2428,
+          "recall": 0.7143,
+          "mAP50": 0.3498,
+          "mAP50_95": 0.1287
+        },
+        "no-vest": {
+          "precision": 0.5417,
+          "recall": 0.8362,
+          "mAP50": 0.7327,
+          "mAP50_95": 0.329
+        },
+        "vest": {
+          "precision": 0.8465,
+          "recall": 0.9538,
+          "mAP50": 0.9603,
+          "mAP50_95": 0.7792
+        }
+      }
+    }
+  },
+  "method_1b_testset_system_comparison": {
+    "num_test_images": 517,
+    "methods": {
+      "Raw_Single_YOLO": {
+        "macro_precision": 0.7642,
+        "macro_recall": 0.8331,
+        "macro_f1": 0.7954,
+        "macro_accuracy": 0.935,
+        "false_alarm_frames_on_violations": 55,
+        "avg_latency_ms": 13.58,
+        "fps": 73.7,
+        "per_class": {
+          "helmet": {
+            "tp": 412,
+            "fp": 16,
+            "fn": 4,
+            "tn": 85,
+            "precision": 0.9626,
+            "recall": 0.9904,
+            "f1": 0.9763,
+            "accuracy": 0.9613,
+            "fpr": 0.1584
+          },
+          "vest": {
+            "tp": 405,
+            "fp": 26,
+            "fn": 8,
+            "tn": 78,
+            "precision": 0.9397,
+            "recall": 0.9806,
+            "f1": 0.9597,
+            "accuracy": 0.9342,
+            "fpr": 0.25
+          },
+          "boots": {
+            "tp": 207,
+            "fp": 22,
+            "fn": 2,
+            "tn": 286,
+            "precision": 0.9039,
+            "recall": 0.9904,
+            "f1": 0.9452,
+            "accuracy": 0.9536,
+            "fpr": 0.0714
+          },
+          "no-helmet": {
+            "tp": 14,
+            "fp": 23,
+            "fn": 24,
+            "tn": 456,
+            "precision": 0.3784,
+            "recall": 0.3684,
+            "f1": 0.3733,
+            "accuracy": 0.9091,
+            "fpr": 0.048
+          },
+          "no-vest": {
+            "tp": 56,
+            "fp": 32,
+            "fn": 11,
+            "tn": 418,
+            "precision": 0.6364,
+            "recall": 0.8358,
+            "f1": 0.7226,
+            "accuracy": 0.9168,
+            "fpr": 0.0711
+          }
+        }
+      },
+      "OpenSource_Pose_Assoc": {
+        "macro_precision": 0.7711,
+        "macro_recall": 0.7481,
+        "macro_f1": 0.7583,
+        "macro_accuracy": 0.8986,
+        "false_alarm_frames_on_violations": 47,
+        "avg_latency_ms": 28.49,
+        "fps": 35.1,
+        "per_class": {
+          "helmet": {
+            "tp": 371,
+            "fp": 12,
+            "fn": 45,
+            "tn": 89,
+            "precision": 0.9687,
+            "recall": 0.8918,
+            "f1": 0.9287,
+            "accuracy": 0.8897,
+            "fpr": 0.1188
+          },
+          "vest": {
+            "tp": 348,
+            "fp": 18,
+            "fn": 65,
+            "tn": 86,
+            "precision": 0.9508,
+            "recall": 0.8426,
+            "f1": 0.8935,
+            "accuracy": 0.8395,
+            "fpr": 0.1731
+          },
+          "boots": {
+            "tp": 198,
+            "fp": 20,
+            "fn": 11,
+            "tn": 288,
+            "precision": 0.9083,
+            "recall": 0.9474,
+            "f1": 0.9274,
+            "accuracy": 0.94,
+            "fpr": 0.0649
+          },
+          "no-helmet": {
+            "tp": 13,
+            "fp": 23,
+            "fn": 25,
+            "tn": 456,
+            "precision": 0.3611,
+            "recall": 0.3421,
+            "f1": 0.3514,
+            "accuracy": 0.9072,
+            "fpr": 0.048
+          },
+          "no-vest": {
+            "tp": 48,
+            "fp": 24,
+            "fn": 19,
+            "tn": 426,
+            "precision": 0.6667,
+            "recall": 0.7164,
+            "f1": 0.6906,
+            "accuracy": 0.9168,
+            "fpr": 0.0533
+          }
+        }
+      },
+      "AI_Safety_Monitor_Ours": {
+        "macro_precision": 0.7595,
+        "macro_recall": 0.8107,
+        "macro_f1": 0.7841,
+        "macro_accuracy": 0.9304,
+        "false_alarm_frames_on_violations": 49,
+        "avg_latency_ms": 48.37,
+        "fps": 20.7,
+        "per_class": {
+          "helmet": {
+            "tp": 413,
+            "fp": 18,
+            "fn": 3,
+            "tn": 83,
+            "precision": 0.9582,
+            "recall": 0.9928,
+            "f1": 0.9752,
+            "accuracy": 0.9594,
+            "fpr": 0.1782
+          },
+          "vest": {
+            "tp": 407,
+            "fp": 33,
+            "fn": 6,
+            "tn": 71,
+            "precision": 0.925,
+            "recall": 0.9855,
+            "f1": 0.9543,
+            "accuracy": 0.9246,
+            "fpr": 0.3173
+          },
+          "boots": {
+            "tp": 207,
+            "fp": 26,
+            "fn": 2,
+            "tn": 282,
+            "precision": 0.8884,
+            "recall": 0.9904,
+            "f1": 0.9367,
+            "accuracy": 0.9458,
+            "fpr": 0.0844
+          },
+          "no-helmet": {
+            "tp": 14,
+            "fp": 25,
+            "fn": 24,
+            "tn": 454,
+            "precision": 0.359,
+            "recall": 0.3684,
+            "f1": 0.3636,
+            "accuracy": 0.9052,
+            "fpr": 0.0522
+          },
+          "no-vest": {
+            "tp": 48,
+            "fp": 24,
+            "fn": 19,
+            "tn": 426,
+            "precision": 0.6667,
+            "recall": 0.7164,
+            "f1": 0.6906,
+            "accuracy": 0.9168,
+            "fpr": 0.0533
+          }
+        }
+      }
+    }
+  },
+  "method_2_real_videos_system_comparison": {
+    "per_video": {
+      "42926-434300944.mp4": {
+        "resolution": "1920x1080",
+        "video_fps": 29.97,
+        "frames": 490,
+        "p1_alerts": 0,
+        "p1_ppe_dets": 142,
+        "p2_workers": 45,
+        "p2_ppe_dets": 3,
+        "p2_alerts": 6,
+        "p2_flickers": 0,
+        "p3_workers": 4569,
+        "p3_ppe_dets": 2520,
+        "p3_alerts": 14,
+        "p3_raw_flickers_no_hysteresis": 87,
+        "p3_flickers": 81,
+        "p3_context_hazards": 2,
+        "p1_time_s": 5.51011520000975,
+        "p2_time_s": 11.376179000017146,
+        "p3_time_s": 19.451095999991594,
+        "p1_fps": 88.9,
+        "p2_fps": 43.1,
+        "p3_fps": 25.2
+      },
+      "67460-522170651_medium.mp4": {
+        "resolution": "2560x1440",
+        "video_fps": 25.0,
+        "frames": 395,
+        "p1_alerts": 322,
+        "p1_ppe_dets": 777,
+        "p2_workers": 758,
+        "p2_ppe_dets": 767,
+        "p2_alerts": 25,
+        "p2_flickers": 24,
+        "p3_workers": 1269,
+        "p3_ppe_dets": 1259,
+        "p3_alerts": 13,
+        "p3_raw_flickers_no_hysteresis": 96,
+        "p3_flickers": 43,
+        "p3_context_hazards": 21,
+        "p1_time_s": 4.736757499989835,
+        "p2_time_s": 9.931901899975855,
+        "p3_time_s": 15.118661199998314,
+        "p1_fps": 83.4,
+        "p2_fps": 39.8,
+        "p3_fps": 26.1
+      },
+      "real_ppe_site_01.mp4": {
+        "resolution": "1280x720",
+        "video_fps": 29.97,
+        "frames": 343,
+        "p1_alerts": 0,
+        "p1_ppe_dets": 809,
+        "p2_workers": 343,
+        "p2_ppe_dets": 809,
+        "p2_alerts": 0,
+        "p2_flickers": 0,
+        "p3_workers": 343,
+        "p3_ppe_dets": 1627,
+        "p3_alerts": 0,
+        "p3_raw_flickers_no_hysteresis": 0,
+        "p3_flickers": 0,
+        "p3_context_hazards": 0,
+        "p1_time_s": 3.6997290999952384,
+        "p2_time_s": 7.902991299997666,
+        "p3_time_s": 12.09629389998554,
+        "p1_fps": 92.7,
+        "p2_fps": 43.4,
+        "p3_fps": 28.4
+      },
+      "real_ppe_site_02.mp4": {
+        "resolution": "1280x720",
+        "video_fps": 25.0,
+        "frames": 206,
+        "p1_alerts": 206,
+        "p1_ppe_dets": 1072,
+        "p2_workers": 412,
+        "p2_ppe_dets": 1071,
+        "p2_alerts": 1,
+        "p2_flickers": 0,
+        "p3_workers": 412,
+        "p3_ppe_dets": 1749,
+        "p3_alerts": 1,
+        "p3_raw_flickers_no_hysteresis": 0,
+        "p3_flickers": 0,
+        "p3_context_hazards": 0,
+        "p1_time_s": 2.335452900018936,
+        "p2_time_s": 4.94136900002195,
+        "p3_time_s": 7.503386200001842,
+        "p1_fps": 88.2,
+        "p2_fps": 41.7,
+        "p3_fps": 27.5
+      },
+      "real_ppe_site_03.mp4": {
+        "resolution": "1280x720",
+        "video_fps": 30.0,
+        "frames": 349,
+        "p1_alerts": 68,
+        "p1_ppe_dets": 1775,
+        "p2_workers": 1052,
+        "p2_ppe_dets": 1575,
+        "p2_alerts": 2,
+        "p2_flickers": 0,
+        "p3_workers": 1047,
+        "p3_ppe_dets": 2620,
+        "p3_alerts": 2,
+        "p3_raw_flickers_no_hysteresis": 22,
+        "p3_flickers": 12,
+        "p3_context_hazards": 2,
+        "p1_time_s": 3.8452790999908757,
+        "p2_time_s": 8.27792299999237,
+        "p3_time_s": 12.772170500002176,
+        "p1_fps": 90.8,
+        "p2_fps": 42.2,
+        "p3_fps": 27.3
+      }
+    },
+    "totals": {
+      "Pipeline1_FrameByFrame": {
+        "frames": 1783,
+        "ppe_detections": 4575,
+        "raw_violation_events": 0,
+        "alerts_triggered": 596,
+        "flicker_events": 0,
+        "context_hazards": 0,
+        "total_time_s": 20.13,
+        "avg_fps": 88.6,
+        "avg_latency_ms": 11.29
+      },
+      "Pipeline2_OpenSource_PoseTrack": {
+        "frames": 1783,
+        "worker_detections": 2610,
+        "ppe_detections": 4225,
+        "raw_violation_events": 0,
+        "alerts_triggered": 34,
+        "flicker_events": 24,
+        "context_hazards": 0,
+        "total_time_s": 42.43,
+        "avg_fps": 42.0,
+        "avg_latency_ms": 23.8
+      },
+      "Pipeline3_AISafetyMonitor_Ours": {
+        "frames": 1783,
+        "worker_detections": 7640,
+        "ppe_detections": 9775,
+        "raw_violation_events": 0,
+        "alerts_triggered": 30,
+        "flicker_events": 136,
+        "context_hazards": 25,
+        "total_time_s": 66.94,
+        "raw_flicker_events_no_hysteresis": 205,
+        "avg_fps": 26.6,
+        "avg_latency_ms": 37.54
+      }
+    }
+  }
+}

@@ -478,6 +478,127 @@ class WhatIfAuditor:
                 statistical_basis=stat_basis,
             )
 
+        # 7. KỊCH BẢN: PHÁT HIỆN KHÓI / LỬA / TIA LỬA HÀN (FIRE & SMOKE DETECTED)
+        elif "fire" in v_norm or "smoke" in v_norm:
+            return WhatIfScenario(
+                scenario_id=scen_id,
+                title="Sự Cố Phát Sinh Ngọn Lửa / Khói / Tia Lửa Hàn Không Che Chắn",
+                hazard_type=violation_type,
+                probability_pct=max(prob_pct, 88.5),
+                probability_level="Rất cao (Nguy cấp)",
+                severity_level=ScenarioSeverity.CRITICAL,
+                impact_energy_joules=None,
+                osha_standard="OSHA 1926.150 (Phòng cháy chữa cháy) & QCVN 18:2021/BXD Mục 2.17",
+                root_cause_chain=[
+                    HazardChainStep(
+                        step=1,
+                        title="Phát sinh nguồn nhiệt / tia lửa trần tại công trường",
+                        description="Hệ thống thị giác phát hiện vùng tâm nhiệt lửa hoặc cột khói bất thường ngoài khu vực được cấp phép sinh lửa.",
+                        time_offset="0.0s",
+                    ),
+                    HazardChainStep(
+                        step=2,
+                        title="Bắt cháy sang vật liệu dễ cháy lân cận",
+                        description="Tia lửa bén vào lưới bao che, cốp pha gỗ, bạt nhựa hoặc dung môi sơn trong bán kính 3m.",
+                        time_offset="+15.0s",
+                    ),
+                    HazardChainStep(
+                        step=3,
+                        title="Bùng phát đám cháy công trường & khói độc",
+                        description="Đám cháy lan nhanh theo giàn giáo và trục thông tầng, gây ngạt khói CO cho công nhân đang thi công.",
+                        time_offset="+60.0s",
+                    ),
+                ],
+                simulated_consequences=[
+                    "Cháy lan toàn bộ khu vực cốp pha, vật tư và giàn giáo bao che.",
+                    "Bỏng nhiệt độ cao và ngạt khói độc cho đội ngũ công nhân trong khu vực kín.",
+                ],
+                immediate_actions=[
+                    "🔴 Kích hoạt còi báo cháy công trường, ngắt cầu dao điện phân khu và sử dụng bình chữa cháy CO2/bột ABC dập lửa ngay lập tức.",
+                    "🟡 Kiểm tra Giấy phép Sinh lửa (Hot Work Permit) và bố trí bạt chống cháy che chắn tia lửa hàn cắt.",
+                    "🟢 Mở toàn bộ lối thoát hiểm và sơ tán nhân sự khỏi vùng hạ lưu hướng gió khói.",
+                ],
+                source_mode="OFFLINE_EXPERT_SYSTEM",
+                timestamp=now_str,
+                statistical_basis=stat_basis,
+            )
+
+        # 8. KỊCH BẢN: QUÁ TẢI QUÂN SỐ TRONG VÙNG HẠN CHẾ / GIÀN GIÁO (ZONE OVERCROWDING)
+        elif "overcrowd" in v_norm:
+            return WhatIfScenario(
+                scenario_id=scen_id,
+                title="Quá Tải Trọng Quân Số Trên Sàn Giàn Giáo / Khu Vực Hạn Chế",
+                hazard_type=violation_type,
+                probability_pct=max(prob_pct, 82.0),
+                probability_level="Cao",
+                severity_level=ScenarioSeverity.CRITICAL,
+                impact_energy_joules=4200.0,
+                osha_standard="OSHA 1926.451(a)(1) (Tải trọng giàn giáo) & QCVN 18:2021/BXD Mục 2.2.5",
+                root_cause_chain=[
+                    HazardChainStep(
+                        step=1,
+                        title="Tập trung số người vượt định mức tải trọng thiết kế",
+                        description="Số lượng công nhân cùng đứng trong một nhịp sàn thao tác vượt quá giới hạn max_workers cho phép.",
+                        time_offset="0.0s",
+                    ),
+                    HazardChainStep(
+                        step=2,
+                        title="Vượt ứng suất chịu uốn của ván sàn và khóa giáo",
+                        description="Tải trọng tĩnh + tải trọng động khi di chuyển cộng hưởng làm tuột khóa giàn giáo hoặc gãy ván sàn.",
+                        time_offset="+3.5s",
+                    ),
+                ],
+                simulated_consequences=[
+                    "Sập đổ dây chuyền toàn bộ nhịp giàn giáo, gây tai nạn tập thể cho nhiều công nhân cùng lúc.",
+                    "Vật liệu và khung thép đổ sập xuống khu vực làm việc bên dưới.",
+                ],
+                immediate_actions=[
+                    "🔴 Yêu cầu giãn cách ngay lập tức số lượng công nhân ra khỏi nhịp sàn đang quá tải.",
+                    "🟡 Kiểm tra độ võng sàn thao tác, khóa cùm giàn giáo và gắn biển quy định số người tối đa tại đầu cầu thang lên xuống.",
+                ],
+                source_mode="OFFLINE_EXPERT_SYSTEM",
+                timestamp=now_str,
+                statistical_basis=stat_basis,
+            )
+
+        # 9. KỊCH BẢN: SỬ DỤNG ĐIỆN THOẠI / MẤT TẬP TRUNG TRONG VÙNG NGUY HIỂM (PHONE USAGE HAZARD)
+        elif "phone" in v_norm or "distract" in v_norm:
+            return WhatIfScenario(
+                scenario_id=scen_id,
+                title="Mất Tập Trung Do Sử Dụng Điện Thoại Trong Vùng Thi Công Nguy Hiểm",
+                hazard_type=violation_type,
+                probability_pct=max(prob_pct, 74.0),
+                probability_level="Cao",
+                severity_level=ScenarioSeverity.HIGH,
+                impact_energy_joules=None,
+                osha_standard="OSHA General Duty Clause 5(a)(1) & Nội quy An toàn Công trường",
+                root_cause_chain=[
+                    HazardChainStep(
+                        step=1,
+                        title="Suy giảm nhận thức tình huống (Situational Blindness)",
+                        description="Công nhân cúi nhìn màn hình hoặc nghe điện thoại khiến thị trường thu hẹp >70% và không nghe thấy còi cảnh báo.",
+                        time_offset="0.0s",
+                    ),
+                    HazardChainStep(
+                        step=2,
+                        title="Bước hụt xuống lỗ mở sàn hoặc đi vào luồng xe nâng",
+                        description="Do không quan sát mặt bằng, công nhân bước vào vùng cẩu hàng hoặc đường lùi của xe cơ giới.",
+                        time_offset="+2.2s",
+                    ),
+                ],
+                simulated_consequences=[
+                    "Trượt ngã xuống hố móng, lỗ mở kỹ thuật hoặc va chạm với xe cơ giới đang di chuyển.",
+                    "Thao tác sai quy trình vận hành máy móc gây tai nạn cho đồng nghiệp.",
+                ],
+                immediate_actions=[
+                    "🔴 Nhắc nhở công nhân cất điện thoại ngay lập tức; nếu cần liên lạc công việc phải di chuyển ra khu vực nghỉ an toàn.",
+                    "🟡 Áp dụng quy định cấm sử dụng thiết bị di động cá nhân khi đang đứng trên giàn giáo hoặc trong bán kính máy móc.",
+                ],
+                source_mode="OFFLINE_EXPERT_SYSTEM",
+                timestamp=now_str,
+                statistical_basis=stat_basis,
+            )
+
         # 6. KỊCH BẢN MẶC ĐỊNH CHO CÁC VI PHẠM PPE KHÁC
         else:
             return WhatIfScenario(

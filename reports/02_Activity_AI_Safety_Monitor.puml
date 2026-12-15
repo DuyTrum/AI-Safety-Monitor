@@ -1,0 +1,65 @@
+@startuml 02_Activity_AI_Safety_Monitor
+' ================================================================
+' Hình 3.5 - Sơ đồ hoạt động giám sát luồng video, phát hiện vi phạm
+' và điều phối cảnh báo (Đồng bộ 5 mô hình AI, Cooldown 15s, DVR 6s,
+' bảng violations 15 cột).
+' ================================================================
+skinparam dpi 220
+skinparam backgroundColor #FFFFFF
+skinparam monochrome true
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 14
+skinparam defaultFontColor #000000
+skinparam ArrowColor #000000
+skinparam ArrowFontSize 13
+skinparam TitleFontSize 16
+skinparam TitleFontStyle bold
+
+title SƠ ĐỒ HOẠT ĐỘNG GIÁM SÁT LUỒNG VIDEO, PHÁT HIỆN VI PHẠM VÀ ĐIỀU PHỐI CẢNH BÁO
+
+|Camera & AI Processing Pipeline|
+start
+:Khởi tạo nguồn Camera / Video (Webcam, RTSP, tệp MP4) & Tracker;
+
+repeat
+    :Thu nhận khung hình video, chuẩn hóa kích thước <= 960px;
+    if (Khung hình\nhợp lệ?) then ([YES])
+        :Suy luận 5 mô hình AI (AI Stride): YOLO11s Base+PPE+WG-SAHI,\nYOLOv8s Machinery+CLIP, YOLO11n-Pose;
+        :Liên kết giải phẫu, gán Track ID và bộ lọc ổn định 5 khung hình;
+
+        |Business Logic & Safety Engine|
+        :Đánh giá quy tắc PPE đang bật, Vùng cấm, Cháy, Điện thoại,\nQuan hệ TTC, Giàn giáo & WRI;
+        if (Có vi phạm\nan toàn?) then ([YES])
+            :Kiểm tra Track ID, khử trùng lặp (Deduplication) và Cooldown 15s;
+            if (Được tạo\ncảnh báo mới?) then ([YES])
+                :Xác nhận vi phạm hợp lệ, kích hoạt chụp ảnh & ghi DVR 6s;
+
+                |Data Storage & Notification|
+                :Đóng dấu Timestamp, lưu ảnh JPEG (data/violations/YYYY-MM-DD/);
+                :Ghi sự kiện vào bộ đệm RAM (memory_violations <= 1.000 mục);
+                if (PostgreSQL\nkết nối?) then ([YES])
+                    :INSERT bản ghi vào bảng violations (15 cột);
+                else ([NO])
+                    :Duy trì In-Memory Fallback Cache;
+                endif
+                fork
+                    :Ghi băng DVR 6s (3s trước + 3s sau WebP) & UPDATE video_url;
+                fork again
+                    :Gửi cảnh báo bất đồng bộ (Telegram Bot API / HTTP Webhook);
+                fork again
+                    :Phát sự kiện qua WebSocket lên Dashboard & phát âm thanh;
+                end fork
+            else ([NO] bỏ qua\ntrùng lặp)
+            endif
+        else ([NO])
+        endif
+    else ([NO])
+    endif
+    |Camera & AI Processing Pipeline|
+repeat while (Tiếp tục giám sát?) is ([YES]) not ([NO])
+:Hoàn tất DVR, giải phóng VideoCapture & đóng WebSocket;
+stop
+
+@enduml

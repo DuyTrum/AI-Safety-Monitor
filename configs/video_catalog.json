@@ -1,0 +1,59 @@
+{
+  "updated_at": "2026-12-15T04:14:13.479672+00:00",
+  "videos": {
+    "40132-424912045_medium.mp4": {
+      "width": 1280,
+      "height": 720,
+      "fps": 29.97,
+      "duration_sec": 21.6
+    },
+    "42924-434300920_medium.mp4": {
+      "width": 1280,
+      "height": 720,
+      "fps": 29.97,
+      "duration_sec": 15.7
+    },
+    "42925-434300933_medium.mp4": {
+      "width": 1280,
+      "height": 720,
+      "fps": 29.97,
+      "duration_sec": 16.4
+    },
+    "42926-434300944.mp4": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 29.97,
+      "duration_sec": 16.3
+    },
+    "67460-522170651_medium.mp4": {
+      "width": 2560,
+      "height": 1440,
+      "fps": 25.0,
+      "duration_sec": 15.8
+    },
+    "91769-636709183_medium.mp4": {
+      "width": 1280,
+      "height": 720,
+      "fps": 24.0,
+      "duration_sec": 37.9
+    },
+    "real_ppe_site_01.mp4": {
+      "width": 1280,
+      "height": 720,
+      "fps": 29.97,
+      "duration_sec": 11.4
+    },
+    "real_ppe_site_02.mp4": {
+      "width": 1280,
+      "height": 720,
+      "fps": 25.0,
+      "duration_sec": 8.2
+    },
+    "real_ppe_site_03.mp4": {
+      "width": 1280,
+      "height": 720,
+      "fps": 30.0,
+      "duration_sec": 11.6
+    }
+  }
+}

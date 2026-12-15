@@ -71,8 +71,15 @@ frontend/dist/
 .cursor/
 .codex/
 .gemini/
+.impeccable/
+frontend/.figma/
 .system_generated/
 scratch/
+
+# Heavy local demo recordings & graduation report build artifacts
+demo_output/
+report_output/
+report_assets/
 
 # YOLO & Large Files
 runs/

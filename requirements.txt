@@ -12,3 +12,8 @@ uvicorn
 websockets
 psycopg2-binary
 pydantic
+google-generativeai
+httpx
+PyJWT>=2.9.0
+bcrypt>=4.2.0
+python-multipart>=0.0.9

@@ -31,6 +31,11 @@ from .relation_engine import (
     SafetyRelationTriplet,
     RelationHazardSeverity,
 )
+from .machinery_verifier import (
+    SiteMachineryVerifier,
+    get_machinery_hud_label,
+    normalize_machinery_label,
+)
 from .worker_association import (
     WorkerEntity,
     SiteObjectEntity,
@@ -58,6 +63,9 @@ __all__ = [
     "SafetyRelationEngine",
     "SafetyRelationTriplet",
     "RelationHazardSeverity",
+    "SiteMachineryVerifier",
+    "normalize_machinery_label",
+    "get_machinery_hud_label",
     "WorkerEntity",
     "SiteObjectEntity",
     "WorkerAssociationEngine",

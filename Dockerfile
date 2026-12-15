@@ -30,7 +30,7 @@ COPY weights/ /app/weights/
 COPY data/sample_images/ /app/data/sample_images/
 
 # Tạo các thư mục lưu trữ runtime
-RUN mkdir -p /app/runs /app/data/violations /app/data/reports
+RUN mkdir -p /app/runs /app/data/violations /app/data/reports /app/data/videos
 
 # Mở cổng 8000 cho FastAPI
 EXPOSE 8000

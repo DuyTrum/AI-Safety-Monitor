@@ -16,6 +16,13 @@ import numpy as np
 # Thêm đường dẫn gốc vào sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+from src.modules.machinery_verifier import (
+    SiteMachineryVerifier,
+    compute_worker_cover_ratio,
+    deduplicate_machinery_detections,
+    get_machinery_hud_label,
+    normalize_machinery_label,
+)
 from src.modules.worker_association import (
     WorkerEntity,
     SiteObjectEntity,
@@ -33,10 +40,13 @@ class TestWorkerAssociation(unittest.TestCase):
     """Kiểm thử tính năng cho WorkerAssociationEngine."""
 
     def setUp(self):
-        # Khởi tạo engine ở chế độ giả lập không tải nặng weights
+        # Khởi tạo engine ở chế độ giả lập không tải nặng weights hay CLIP
         self.engine = WorkerAssociationEngine(
             ppe_model_path="non_existent_ppe.pt",
             base_model_path="non_existent_base.pt",
+            machinery_model_path="non_existent_machinery.pt",
+            enable_world_detector=False,
+            enable_clip_verifier=False,
             device="cpu",
         )
 
@@ -179,6 +189,134 @@ class TestWorkerAssociation(unittest.TestCase):
         self.assertIsNotNone(collision_trip)
         self.assertEqual(collision_trip.hazard_severity, RelationHazardSeverity.CRITICAL)
         self.assertTrue("collision" in collision_trip.predicate or "blind spot" in collision_trip.predicate or "path of" in collision_trip.predicate)
+
+    def test_confidence_conflict_resolution_and_temporal_smoothing(self):
+        """Kiểm tra ưu tiên độ tin cậy (chống đèn trần ghi đè mũ) và bộ lọc chống nhấp nháy PPE."""
+        raw_workers = [((100, 100, 220, 420), "worker", 0.94)]
+        # Giả lập phát hiện mũ 0.85 trước, nhưng phía sau có 1 hộp nhiễu no-helmet 0.32
+        raw_ppe = [
+            ((125, 105, 195, 165), "helmet", 0.85),
+            ((120, 95, 200, 160), "no-helmet", 0.32),
+            ((115, 190, 205, 320), "vest", 0.90),
+        ]
+        rules = {"helmet": True, "vest": True, "boots": False, "gloves": False, "goggles": False}
+
+        workers = self.engine._associate_ppe_to_workers(raw_workers, raw_ppe, rules)
+        self.assertEqual(len(workers), 1)
+        self.assertTrue(workers[0].ppe_status["helmet"])
+        self.assertTrue(workers[0].ppe_status["vest"])
+        self.assertNotIn("no-helmet", workers[0].missing_ppe)
+
+        # Kiểm tra làm mượt theo thời gian (Temporal Hysteresis) qua 3 khung hình
+        self.engine.apply_temporal_smoothing(workers, rules, camera_id="CAM-TEST")
+        self.engine.apply_temporal_smoothing(workers, rules, camera_id="CAM-TEST")
+
+        # Khung hình thứ 3 công nhân quay đầu làm mất dấu mũ tạm thời 1 frame
+        flicker_worker = WorkerEntity(
+            track_id=1,
+            bbox=(100, 100, 220, 420),
+            confidence=0.92,
+            ppe_status={"helmet": False, "vest": True, "boots": False, "gloves": False, "goggles": False},
+            missing_ppe=[],
+        )
+        self.engine.apply_temporal_smoothing([flicker_worker], rules, camera_id="CAM-TEST")
+        self.assertTrue(flicker_worker.ppe_status["helmet"])
+        self.assertEqual(len(flicker_worker.missing_ppe), 0)
+
+    def test_machinery_label_normalization_and_hud_labels(self):
+        """Kiểm tra chuẩn hóa nhãn từ trọng số chuyên dụng và nhãn hiển thị HUD tiếng Việt."""
+        self.assertEqual(normalize_machinery_label("excavators"), "excavator")
+        self.assertEqual(normalize_machinery_label("dump_truck"), "truck")
+        self.assertEqual(normalize_machinery_label("wheel_loader"), "loader")
+        self.assertEqual(normalize_machinery_label("car"), "vehicle")
+
+        # Đảm bảo các lớp không phải xe/máy móc bị loại để không trùng lặp PPE/Base detector
+        for non_mach in ("person", "helmet", "no_vest", "barricade", "dumpster", "safety_net"):
+            self.assertIsNone(normalize_machinery_label(non_mach))
+
+        self.assertEqual(get_machinery_hud_label("excavator"), "MAY XUC")
+        self.assertEqual(get_machinery_hud_label("truck"), "XE TAI")
+        self.assertEqual(get_machinery_hud_label("loader"), "XE XUC LAT")
+        self.assertEqual(get_machinery_hud_label("vehicle"), "XE CO GIOI")
+
+    def test_machinery_worker_overlap_and_nested_deduplication(self):
+        """Kiểm tra lọc hộp ôm công nhân, mảnh mép khung hình và khử hộp con lồng nhau."""
+        verifier = SiteMachineryVerifier(enable_clip=False, device="cpu")
+        frame_shape = (540, 960, 3)
+
+        worker_boxes = [(200, 180, 290, 400), (285, 190, 360, 405)]
+        false_rebar_box = (195, 185, 365, 405)  # Bị công nhân chiếm > 70% diện tích
+        self.assertGreater(compute_worker_cover_ratio(false_rebar_box, worker_boxes), 0.65)
+
+        valid_excavator = (460, 120, 740, 430)
+        nested_boom_box = (520, 140, 650, 360)  # Lồng bên trong hộp máy xúc
+        edge_sliver = (0, 200, 70, 480)  # Mảnh cắt mép trái
+        tiny_box = (780, 300, 815, 340)  # Quá nhỏ
+
+        cands = [
+            (false_rebar_box, "excavators", 0.68),
+            (edge_sliver, "excavators", 0.35),
+            (tiny_box, "dump_truck", 0.65),
+            (valid_excavator, "excavators", 0.72),
+            (nested_boom_box, "excavators", 0.64),
+        ]
+        filtered = verifier.filter_geometric_candidates(cands, worker_boxes, frame_shape)
+        self.assertEqual(len(filtered), 1)
+        self.assertEqual(filtered[0][0], valid_excavator)
+        self.assertEqual(filtered[0][1], "excavator")
+
+        # Kiểm tra dedup theo IoS trực tiếp: hộp toàn thân (conf thấp hơn chút) phải thắng hộp con cần gầu
+        deduped = deduplicate_machinery_detections([
+            (valid_excavator, "excavator", 0.38),
+            (nested_boom_box, "excavator", 0.51),
+        ])
+        self.assertEqual(len(deduped), 1)
+        self.assertEqual(deduped[0][0], valid_excavator)
+
+    def test_machinery_fallback_floor_and_stream_stabilization(self):
+        """Kiểm tra ngưỡng fallback không CLIP, lọc chớp nhoáng 1 khung hình và giữ ổn định luồng."""
+        dummy_frame = np.zeros((540, 960, 3), dtype=np.uint8)
+        verifier = SiteMachineryVerifier(enable_clip=False, fallback_min_conf=0.48, device="cpu")
+
+        # Khi không có CLIP, đề xuất dưới 0.48 (như hòm vật tư 0.42) bị chặn
+        verified_low = verifier.verify_proposals(
+            dummy_frame,
+            [((550, 220, 760, 450), "dump_truck", 0.42)],
+            worker_boxes=[],
+            now=100.0,
+        )
+        self.assertEqual(verified_low, [])
+
+        cam = "CAM-STAB-TEST"
+        exc_box = (260, 60, 560, 480)
+        # Khung 1 (tách biệt) hoặc tín hiệu mạnh: đi qua để thiết lập mốc khung > 1
+        _ = self.engine._stabilize_machinery_stream(cam, [], frame_idx=1, now=10.0)
+
+        # Khung 2: nhiễu yếu 1 lần (conf=0.30) không được xuất ngay
+        out_spike = self.engine._stabilize_machinery_stream(
+            cam, [((600, 200, 740, 350), "loader", 0.30)], frame_idx=2, now=10.1
+        )
+        self.assertEqual(out_spike, [])
+
+        # Khung 3 & 4: máy xúc thật xuất hiện liên tiếp >= 2 khung hình -> được xác nhận
+        _ = self.engine._stabilize_machinery_stream(
+            cam, [(exc_box, "excavator", 0.34)], frame_idx=3, now=10.2
+        )
+        out_confirmed = self.engine._stabilize_machinery_stream(
+            cam, [(exc_box, "excavator", 0.38)], frame_idx=4, now=10.3
+        )
+        self.assertEqual(len(out_confirmed), 1)
+        self.assertEqual(out_confirmed[0][1], "excavator")
+
+        # Khung 5: bị rào chắn khuất trong 0.5s (< 1.2s holdover) -> vẫn giữ ổn định
+        out_held = self.engine._stabilize_machinery_stream(
+            cam, [], frame_idx=5, now=10.8, holdover_seconds=1.2
+        )
+        self.assertEqual(len(out_held), 1)
+
+        # Reset trạng thái camera xóa sạch bộ nhớ luồng
+        self.engine.reset_camera_state(cam)
+        self.assertNotIn(cam, self.engine.machinery_stream_memory)
 
 
 if __name__ == "__main__":
