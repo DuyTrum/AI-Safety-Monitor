@@ -28,16 +28,16 @@
       "goggles": false
     },
     "advanced_features": {
-      "danger_zones_enabled": true,
-      "fall_detection_enabled": true,
-      "scaffold_harness_enabled": true,
+      "danger_zones_enabled": false,
+      "fall_detection_enabled": false,
+      "scaffold_harness_enabled": false,
       "risk_prediction_enabled": true,
-      "physics_simulation_enabled": true,
+      "physics_simulation_enabled": false,
       "clean_view_enabled": false,
       "draw_relation_arrows": true,
-      "fire_smoke_enabled": true,
-      "zone_occupancy_enabled": true,
-      "distraction_detection_enabled": true
+      "fire_smoke_enabled": false,
+      "zone_occupancy_enabled": false,
+      "distraction_detection_enabled": false
     }
   }
 }

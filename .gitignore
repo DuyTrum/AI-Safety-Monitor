@@ -86,14 +86,17 @@ runs/
 data/*
 !data/sample_images/
 !data/sample_images/*
+!data/videos/
+!data/videos/*.mp4
 data/violations/
 data/reports/
 
-# Weights (Track best.pt checkpoint, ignore other large raw weights/exports)
+# Weights (Track trained PPE & Machinery checkpoints, ignore other large raw weights/exports)
 *.pt
 *.engine
 *.onnx
 !weights/best.pt
+!weights/machinery_best.pt
 
 # Temporary dev scripts
 setup_folders.py

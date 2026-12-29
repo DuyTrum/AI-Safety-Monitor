@@ -148,8 +148,9 @@ python -m venv .venv
 pip install --upgrade pip
 pip install -r requirements.txt
 
-# 3. Cấu hình biến môi trường (tùy chọn — hệ thống tự fallback RAM nếu chưa bật PostgreSQL)
+# 3. Cấu hình biến môi trường & khởi chạy PostgreSQL 15 qua Docker (tùy chọn — tự fallback RAM nếu chưa bật DB)
 cp .env.example .env
+docker-compose up -d db
 
 # 4. Khởi chạy FastAPI Backend (http://localhost:8000 | Swagger: /docs)
 python src/main.py
