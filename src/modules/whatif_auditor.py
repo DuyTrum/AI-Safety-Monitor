@@ -174,24 +174,26 @@ class WhatIfAuditor:
         violation_type: str,
         context_data: Optional[Dict[str, Any]] = None,
         image_base64: Optional[str] = None,
+        use_vlm: bool = True,
     ) -> WhatIfScenario:
         """Tạo kịch bản tai nạn What-If dựa trên vi phạm và ngữ cảnh.
 
-        Tự động ưu tiên sử dụng VLM trực tuyến nếu có API key và ảnh;
+        Tự động ưu tiên sử dụng VLM trực tuyến nếu chế độ VLM được bật và có API key;
         ngược lại tự động sử dụng Hệ chuyên gia an toàn lao động ngoại tuyến (Zero downtime).
 
         Args:
             violation_type: Tên mã vi phạm (vd: "no-helmet", "tool_drop_hazard", "fall_detected").
             context_data: Thông tin ngữ cảnh bổ sung (độ cao, khối lượng, ID công nhân, WRI).
             image_base64: Ảnh khung hình hiện trường dạng base64 (nếu có).
+            use_vlm: Cho phép gọi Google Gemini VLM trực tuyến hay chạy chế độ ngoại tuyến.
 
         Returns:
             WhatIfScenario: Kịch bản mô phỏng chi tiết.
         """
         ctx = context_data or {}
 
-        # Nếu có API key và ảnh base64, thử chạy với Gemini VLM
-        if self.gemini_api_key and image_base64:
+        # Nếu bật chế độ Gemini VLM và có API key, gọi Google Gemini API phân tích ngữ cảnh
+        if use_vlm and self.gemini_api_key:
             try:
                 scenario = self._generate_vlm_scenario(violation_type, ctx, image_base64)
                 if scenario:
@@ -641,7 +643,7 @@ class WhatIfAuditor:
         self,
         violation_type: str,
         ctx: Dict[str, Any],
-        image_base64: str,
+        image_base64: Optional[str] = None,
     ) -> Optional[WhatIfScenario]:
         """Gọi Google Gemini VLM API để diễn giải ngữ cảnh hình ảnh thực tế."""
         if not self.gemini_api_key:
@@ -649,10 +651,10 @@ class WhatIfAuditor:
 
         prompt = f"""
 Bạn là Chuyên gia Cao cấp về An toàn Lao động Xây dựng (HSE Lead Auditor) theo chuẩn OSHA 1926 và QCVN 18:2021/BXD.
-Hãy phân tích bức ảnh hiện trường công trường xây dựng đính kèm và nguy cơ an toàn được phát hiện: "{violation_type}".
+Hãy phân tích bức ảnh hiện trường công trường xây dựng đính kèm (nếu có) và nguy cơ an toàn được phát hiện: "{violation_type}".
 Bối cảnh bổ sung: {json.dumps(ctx, ensure_ascii=False)}
 
-Hãy mô phỏng kịch bản tai nạn ("What-If Scenario") có thể xảy ra trong 2-5 giây tới nếu không can thiệp.
+Hãy mô phỏng kịch bản tai nạn ("What-If Scenario") có thể xảy ra trong 2-5 giây tới nếu không can thiệp, viết toàn bộ bằng tiếng Việt chuyên ngành an toàn lao động.
 YÊU CẦU TRẢ VỀ DUY NHẤT ĐỊNH DẠNG JSON HỢP LỆ VỚI CÁC TRƯỜNG SAU:
 {{
   "title": "Tên kịch bản sự cố cụ thể",
@@ -671,37 +673,37 @@ YÊU CẦU TRẢ VỀ DUY NHẤT ĐỊNH DẠNG JSON HỢP LỆ VỚI CÁC TRƯ�
 }}
 Chỉ trả về JSON thuần, không thêm markdown hay bất kỳ lời giải thích nào khác.
 """
-        # Làm sạch base64 nếu có tiền tố data:image
-        clean_b64 = image_base64
-        mime_type = "image/jpeg"
-        if "," in clean_b64:
-            header, clean_b64 = clean_b64.split(",", 1)
-            if "png" in header:
-                mime_type = "image/png"
+        parts: List[Dict[str, Any]] = [{"text": prompt}]
+        if image_base64:
+            # Làm sạch base64 nếu có tiền tố data:image
+            clean_b64 = image_base64
+            mime_type = "image/jpeg"
+            if "," in clean_b64:
+                header, clean_b64 = clean_b64.split(",", 1)
+                if "png" in header:
+                    mime_type = "image/png"
+            parts.append(
+                {
+                    "inline_data": {
+                        "mime_type": mime_type,
+                        "data": clean_b64,
+                    }
+                }
+            )
 
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.vlm_model_name}:generateContent?key={self.gemini_api_key}"
         headers = {"Content-Type": "application/json"}
         payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {"text": prompt},
-                        {
-                            "inline_data": {
-                                "mime_type": mime_type,
-                                "data": clean_b64,
-                            }
-                        },
-                    ]
-                }
-            ],
+            "contents": [{"parts": parts}],
             "generationConfig": {
                 "temperature": 0.2,
-                "maxOutputTokens": 1024,
+                "maxOutputTokens": 4096,
+                "responseMimeType": "application/json",
+                "thinkingConfig": {"thinkingBudget": 0},
             },
         }
 
-        resp = requests.post(url, headers=headers, json=payload, timeout=8.0)
+        resp = requests.post(url, headers=headers, json=payload, timeout=20.0)
         if resp.status_code == 200:
             data = resp.json()
             raw_text = (

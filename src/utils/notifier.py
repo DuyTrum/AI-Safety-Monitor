@@ -21,6 +21,30 @@ logger = logging.getLogger("Notifier")
 
 # Cấu hình cài đặt thông báo (mặc định đọc từ configs/settings.json)
 CONFIG_FILE = os.path.abspath("configs/settings.json")
+ENV_FILE = os.path.abspath(".env")
+
+
+def _load_dotenv_fallback(env_path: str = ENV_FILE) -> None:
+    """Nạp nhẹ các biến từ tệp `.env` cục bộ vào `os.environ` nếu chưa được thiết lập.
+
+    Args:
+        env_path: Đường dẫn tới tệp `.env`.
+    """
+    if not os.path.exists(env_path):
+        return
+    try:
+        with open(env_path, "r", encoding="utf-8") as env_file:
+            for raw_line in env_file:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                clean_key = key.strip()
+                clean_val = value.strip().strip('"').strip("'")
+                if clean_key and clean_val and clean_key not in os.environ:
+                    os.environ[clean_key] = clean_val
+    except Exception as exc:
+        logger.debug(f"Không thể đọc tệp .env cục bộ: {exc}")
 
 
 def is_safe_webhook_url(url: str) -> bool:
@@ -171,7 +195,8 @@ def load_notification_config(mask_secrets: bool = False) -> Dict[str, Any]:
                     **default_config["advanced_features"],
                     **loaded["advanced_features"],
                 }
-            # Hỗ trợ nạp từ biến môi trường nếu cấu hình trống (bảo mật không lộ token trên git)
+            # Hỗ trợ nạp từ biến môi trường / tệp .env nếu cấu hình trống (bảo mật không lộ token trên git)
+            _load_dotenv_fallback()
             if not loaded.get("telegram_bot_token"):
                 loaded["telegram_bot_token"] = os.getenv("TELEGRAM_BOT_TOKEN", "")
             if not loaded.get("telegram_chat_id"):
@@ -224,6 +249,23 @@ def save_notification_config(config_data: Dict[str, Any]) -> bool:
                 **current_notif.get("advanced_features", {}),
                 **config_data["advanced_features"],
             }
+
+        # Không ghi ngược khóa bí mật từ biến môi trường (.env) vào configs/settings.json để tránh lộ trên Git
+        raw_existing_notif = (
+            existing.get("notifications", {}) if isinstance(existing, dict) else {}
+        )
+        for secret_field, env_key in (
+            ("telegram_bot_token", "TELEGRAM_BOT_TOKEN"),
+            ("telegram_chat_id", "TELEGRAM_CHAT_ID"),
+            ("gemini_api_key", "GEMINI_API_KEY"),
+        ):
+            env_val = os.getenv(env_key, "")
+            if (
+                env_val
+                and merged.get(secret_field) == env_val
+                and not raw_existing_notif.get(secret_field)
+            ):
+                merged[secret_field] = ""
 
         existing["notifications"] = merged
         with open(CONFIG_FILE, "w", encoding="utf-8") as f:

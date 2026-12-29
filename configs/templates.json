@@ -1,0 +1,106 @@
+{
+  "report": {
+    "report_title": "BÁO CÁO GIÁM SÁT AN TOÀN LAO ĐỘNG (HSE)",
+    "organization_name": "AI Safety Monitor — Ban An Toàn Lao Động",
+    "site_name": "Công Trường Thi Công Chính",
+    "prepared_by": "Phòng Quản Lý An Toàn (HSE)",
+    "footer_note": "Báo cáo được tổng hợp tự động từ hệ thống giám sát AI Safety Monitor (YOLO11 Real-time).",
+    "filename_prefix": "baocao_vipham",
+    "header_bg_color": "#1E3A8A",
+    "header_text_color": "#FFFFFF",
+    "sheet_summary_name": "Tổng Quan",
+    "sheet_details_name": "Chi Tiết Vi Phạm",
+    "sheet_stats_name": "Thống Kê Theo Lỗi",
+    "include_summary_sheet": true,
+    "include_stats_sheet": true,
+    "include_images": true,
+    "thumbnail_max_width": 140,
+    "thumbnail_max_height": 86,
+    "timestamp_format": "%Y-%m-%d %H:%M:%S",
+    "period_labels": {
+      "today": "Ca trực hôm nay (24h)",
+      "week": "Tuần hiện tại (7 ngày)",
+      "month": "Báo cáo tháng (30 ngày)",
+      "all": "Toàn bộ nhật ký"
+    },
+    "status_labels": {
+      "Pending": "Chờ xử lý",
+      "Reminded": "Đã nhắc nhở",
+      "Penalized": "Đã lập biên bản",
+      "False Positive": "Báo giả"
+    },
+    "columns": [
+      {
+        "key": "id",
+        "label": "Mã sự kiện",
+        "enabled": true
+      },
+      {
+        "key": "timestamp",
+        "label": "Thời gian vi phạm",
+        "enabled": true
+      },
+      {
+        "key": "camera",
+        "label": "Camera / Khu vực",
+        "enabled": true
+      },
+      {
+        "key": "type_code",
+        "label": "Loại vi phạm (Mã)",
+        "enabled": true
+      },
+      {
+        "key": "label",
+        "label": "Tên vi phạm",
+        "enabled": true
+      },
+      {
+        "key": "confidence",
+        "label": "Độ tin cậy (%)",
+        "enabled": true
+      },
+      {
+        "key": "status",
+        "label": "Trạng thái xử lý",
+        "enabled": true
+      },
+      {
+        "key": "notes",
+        "label": "Ghi chú xử lý",
+        "enabled": false
+      },
+      {
+        "key": "updated_by",
+        "label": "Người xử lý",
+        "enabled": false
+      },
+      {
+        "key": "snapshot_image",
+        "label": "Ảnh Minh Chứng",
+        "enabled": true
+      },
+      {
+        "key": "snapshot_url",
+        "label": "Đường dẫn ảnh",
+        "enabled": true
+      }
+    ]
+  },
+  "telegram": {
+    "system_name": "AI Safety Monitor (YOLO11s)",
+    "timestamp_format": "%d/%m/%Y %H:%M:%S",
+    "violation_template": "{header}\n━━━━━━━━━━━━━━━━━━━━━━\n📌 <b>Nội dung:</b> {violation_title}\n📍 <b>Khu vực:</b> {camera_name} (<code>{camera_id}</code>)\n🎯 <b>Độ tin cậy:</b> <code>{confidence}</code>{track_line}\n⏰ <b>Thời gian:</b> <code>{timestamp}</code>\n🏢 <b>Hệ thống:</b> {system_name}\n━━━━━━━━━━━━━━━━━━━━━━\n{action_note}",
+    "test_message_template": "🔔 <b>{system_name} - KIỂM TRA KẾT NỐI</b>\n━━━━━━━━━━━━━━━━━━━━━━\n✅ <b>Trạng thái:</b> Kết nối Telegram Bot thành công!\n⏰ <b>Thời gian:</b> <code>{timestamp}</code>\n🏢 <b>Hệ thống:</b> {system_name}\n━━━━━━━━━━━━━━━━━━━━━━\n👉 <i>Hệ thống đã sẵn sàng gửi cảnh báo vi phạm PPE tự động kèm ảnh chụp camera!</i>",
+    "severity_violation_header": "🔴 <b>PHÁT HIỆN VI PHẠM QUY ĐỊNH AN TOÀN</b>",
+    "severity_violation_badge": "🚨 [VI PHẠM]",
+    "severity_violation_note": "👉 <i>Yêu cầu dừng thao tác ngay lập tức và chấn chỉnh an toàn lao động!</i>",
+    "severity_hazard_header": "🟠 <b>CẢNH BÁO NGUY CƠ AN TOÀN LAO ĐỘNG</b>",
+    "severity_hazard_badge": "⚠️ [NGUY CƠ]",
+    "severity_hazard_note": "👉 <i>Cảnh báo rủi ro tương tác! Điều tiết giao thông hoặc cảnh giới công trường ngay!</i>",
+    "severity_notice_header": "🔵 <b>NHẮC NHỞ TRANG BỊ BẢO HỘ</b>",
+    "severity_notice_badge": "ℹ️ [NHẮC NHỞ]",
+    "severity_notice_note": "👉 <i>Vui lòng nhắc nhở công nhân trang bị đầy đủ PPE bổ trợ!</i>",
+    "track_line_format": "\n🔹 <b>Đối tượng:</b> #{track_id}"
+  }
+}

@@ -1221,6 +1221,12 @@ def update_notification_settings(
     payload = settings.model_dump() if hasattr(settings, "model_dump") else settings.dict()
     success = save_notification_config(payload)
     invalidate_runtime_caches()
+    if success:
+        fresh_cfg = load_notification_config(mask_secrets=False)
+        whatif_auditor.set_api_key(fresh_cfg.get("gemini_api_key", ""))
+        physics_simulator.is_enabled = bool(
+            fresh_cfg.get("advanced_features", {}).get("physics_simulation_enabled", True)
+        )
 
     ppe_changed = old_cfg.get("active_rules") != payload.get("active_rules")
     action_type = (
@@ -1488,10 +1494,14 @@ def generate_what_if_scenario(
 ):
     """Phân tích kịch bản tai nạn What-If (Offline Expert System hoặc Gemini VLM)."""
     try:
+        cfg = load_notification_config(mask_secrets=False)
+        whatif_auditor.set_api_key(cfg.get("gemini_api_key", ""))
+        use_vlm = str(cfg.get("vlm_provider", "offline_expert")).strip().lower() == "gemini"
         scenario = whatif_auditor.generate_scenario(
             violation_type=req.violation_type,
             context_data=req.context_data,
             image_base64=req.image_base64,
+            use_vlm=use_vlm,
         )
         return {"status": "success", "scenario": scenario.to_dict()}
     except Exception as e:

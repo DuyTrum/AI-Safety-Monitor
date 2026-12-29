@@ -1,12 +1,12 @@
 {
   "notifications": {
-    "telegram_enabled": false,
+    "telegram_enabled": true,
     "telegram_bot_token": "",
     "telegram_chat_id": "",
     "webhook_enabled": false,
     "webhook_url": "",
     "gemini_api_key": "",
-    "vlm_provider": "offline_expert",
+    "vlm_provider": "gemini",
     "snapshot_cooldown": 15,
     "notify_violations": [
       "no-helmet",
@@ -34,7 +34,10 @@
       "risk_prediction_enabled": true,
       "physics_simulation_enabled": true,
       "clean_view_enabled": false,
-      "draw_relation_arrows": true
+      "draw_relation_arrows": true,
+      "fire_smoke_enabled": true,
+      "zone_occupancy_enabled": true,
+      "distraction_detection_enabled": true
     }
   }
 }
