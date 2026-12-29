@@ -15,26 +15,17 @@ Thực hiện đánh giá thực nghiệm trên GPU thực tế:
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import os
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
-
-import cv2
-import numpy as np
-import torch
-from ultralytics import YOLO
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
-
-from src.modules.pose_engine import PoseEngine
-from src.modules.relation_engine import SafetyRelationEngine
-from src.modules.worker_association import WorkerAssociationEngine, _box_iou
-from src.utils.tracker import RobustViolationTracker, calculate_iou
 
 if sys.platform == "win32":
     try:
@@ -48,6 +39,24 @@ logging.basicConfig(
     handlers=[logging.StreamHandler(sys.stdout)],
 )
 logger = logging.getLogger("ComparisonBenchmark")
+
+# Chỉ nạp thư viện nặng (PyTorch / Ultralytics / OpenCV) khi thực sự chạy suy luận AI
+if "--show-saved" not in sys.argv and "-h" not in sys.argv and "--help" not in sys.argv:
+    _default_ultra_cfg = Path(os.path.expanduser("~")) / "AppData" / "Roaming" / "Ultralytics" / "settings.json"
+    try:
+        _ = _default_ultra_cfg.exists()
+    except PermissionError:
+        os.environ.setdefault("YOLO_CONFIG_DIR", str(PROJECT_ROOT / "runs"))
+
+    import cv2
+    import numpy as np
+    import torch
+    from ultralytics import YOLO
+
+    from src.modules.pose_engine import PoseEngine
+    from src.modules.relation_engine import SafetyRelationEngine
+    from src.modules.worker_association import WorkerAssociationEngine, _box_iou
+    from src.utils.tracker import RobustViolationTracker, calculate_iou
 
 # Ánh xạ class ID trong data/ppe_dataset/data.yaml
 CLASS_NAMES: List[str] = [
@@ -105,6 +114,14 @@ def run_detector_level_benchmark(device: str) -> Dict[str, Any]:
         Dict kết quả của mô hình 100 epochs và 150 epochs.
     """
     logger.info("=== BẮT ĐẦU THỰC NGHIỆM 1A: DETECTOR BENCHMARK TRÊN TẬP TEST (517 ẢNH) ===")
+    test_img_dir = PROJECT_ROOT / "data" / "ppe_dataset" / "test" / "images"
+    if not test_img_dir.exists() or not any(test_img_dir.glob("*.jpg")):
+        logger.warning(
+            "Không tìm thấy tập ảnh Test tại %s (bỏ qua Thực nghiệm 1A; có thể tải từ Roboflow hoặc dùng --show-saved).",
+            test_img_dir,
+        )
+        return {}
+
     data_yaml = str(PROJECT_ROOT / "data" / "ppe_dataset" / "data.yaml")
     models_to_test = {
         "YOLO11s_100ep": PROJECT_ROOT / "runs" / "detect" / "runs" / "detect" / "train_safety" / "weights" / "best.pt",
@@ -119,7 +136,7 @@ def run_detector_level_benchmark(device: str) -> Dict[str, Any]:
             logger.warning("Bỏ qua %s vì không tìm thấy tệp: %s", model_key, model_path)
             continue
 
-        logger.info("Đang chạy model.val(split='test') cho: %s (%s)", model_key, model_path.name)
+        logger.info("Đang chạy model.val(split='test') cho: %s (%s)...", model_key, model_path.name)
         model = YOLO(str(model_path))
         metrics = model.val(
             data=data_yaml,
@@ -128,7 +145,7 @@ def run_detector_level_benchmark(device: str) -> Dict[str, Any]:
             batch=16,
             device=device,
             workers=0,
-            verbose=False,
+            verbose=True,
             plots=False,
         )
 
@@ -264,7 +281,7 @@ def pose_keypoint_associate_baseline(
     return kept_classes, kept_boxes
 
 
-def run_system_perception_on_testset(device: str) -> Dict[str, Any]:
+def run_system_perception_on_testset(device: str, max_images: Optional[int] = None) -> Dict[str, Any]:
     """Chạy Thực nghiệm 1B: So sánh 3 kiến trúc hệ thống trên cùng 517 ảnh Test (data/ppe_dataset/test).
 
     Đánh giá khả năng phân loại chính xác tình trạng An toàn / Vi phạm PPE bắt buộc (Mũ & Áo)
@@ -275,14 +292,25 @@ def run_system_perception_on_testset(device: str) -> Dict[str, Any]:
 
     Args:
         device: Thiết bị chạy ('0' hoặc 'cpu').
+        max_images: Giới hạn số lượng ảnh khi chạy nhanh (--quick).
 
     Returns:
         Dict số liệu đối sánh giữa 3 phương pháp trên cùng tập Test 517 ảnh.
     """
-    logger.info("=== BẮT ĐẦU THỰC NGHIỆM 1B: SO SÁNH 3 HỆ THỐNG TRÊN CÙNG 517 ẢNH TEST ===")
+    logger.info("=== BẮT ĐẦU THỰC NGHIỆM 1B: SO SÁNH 3 HỆ THỐNG TRÊN TẬP ẢNH TEST ===")
     test_img_dir = PROJECT_ROOT / "data" / "ppe_dataset" / "test" / "images"
     test_lbl_dir = PROJECT_ROOT / "data" / "ppe_dataset" / "test" / "labels"
+    if not test_img_dir.exists() or not any(test_img_dir.glob("*.jpg")):
+        logger.warning(
+            "Không tìm thấy tập ảnh Test tại %s (bỏ qua Thực nghiệm 1B).",
+            test_img_dir,
+        )
+        return {}
+
     image_files = sorted(test_img_dir.glob("*.jpg"))
+    if max_images is not None and max_images > 0:
+        image_files = image_files[:max_images]
+    total_imgs = len(image_files)
 
     ppe_model = YOLO(str(PROJECT_ROOT / "weights" / "best.pt"))
     pose_model = YOLO(str(PROJECT_ROOT / "yolo11n-pose.pt"))
@@ -314,7 +342,9 @@ def run_system_perception_on_testset(device: str) -> Dict[str, Any]:
         "AI_Safety_Monitor_Ours": [],
     }
 
-    for idx, img_path in enumerate(image_files):
+    for idx, img_path in enumerate(image_files, start=1):
+        if idx == 1 or idx % 50 == 0 or idx == total_imgs:
+            logger.info("[Thực nghiệm 1B] Đang đối sánh ảnh %d/%d (%s)...", idx, total_imgs, img_path.name)
         frame = cv2.imread(str(img_path))
         if frame is None:
             continue
@@ -440,10 +470,23 @@ def run_system_perception_on_testset(device: str) -> Dict[str, Any]:
     return summary
 
 
-def run_video_system_benchmark(device: str) -> Dict[str, Any]:
-    """Chạy Thực nghiệm Cách 2: Đối sánh 3 Hệ thống Hoàn chỉnh trên 5 Video Công trường Thực tế.
+CURATED_BENCHMARK_VIDEOS: Tuple[str, ...] = (
+    "42926-434300944.mp4",
+    "67460-522170651_medium.mp4",
+    "real_ppe_site_01.mp4",
+    "real_ppe_site_02.mp4",
+    "real_ppe_site_03.mp4",
+)
 
-    So sánh trên toàn bộ 5 video trong data/videos/:
+
+def run_video_system_benchmark(
+    device: str,
+    max_frames_per_video: Optional[int] = None,
+    all_videos: bool = False,
+) -> Dict[str, Any]:
+    """Chạy Thực nghiệm Cách 2: Đối sánh 3 Hệ thống Hoàn chỉnh trên Video Công trường Thực tế.
+
+    So sánh trên bộ 5 video đối chuẩn trong data/videos/ (hoặc toàn bộ video khi bật --all-videos):
     1. Pipeline 1 (Frame-by-Frame YOLO): Như các bài báo không có Tracking & Deduplication.
     2. Pipeline 2 (Open-Source Pose + IoU Tracker): Kiểu Ansarimajid/Construction-PPE-Detection
        (có gán ID công nhân và khớp Pose, nhưng không có WG-SAHI, không có Temporal Hysteresis 5-frame & Cooldown).
@@ -453,22 +496,31 @@ def run_video_system_benchmark(device: str) -> Dict[str, Any]:
 
     Args:
         device: Thiết bị chạy ('0' hoặc 'cpu').
+        max_frames_per_video: Giới hạn số khung hình mỗi video khi chạy nhanh (--quick).
+        all_videos: Nếu True, chạy trên toàn bộ tệp .mp4 trong data/videos thay vì 5 video đối chuẩn.
 
     Returns:
-        Dict kết quả chi tiết trên từng video và tổng hợp toàn bộ 5 video.
+        Dict kết quả chi tiết trên từng video và tổng hợp toàn bộ video.
     """
-    logger.info("=== BẮT ĐẦU THỰC NGHIỆM CÁCH 2: ĐỐI SÁNH TOÀN HỆ THỐNG TRÊN 5 VIDEO CÔNG TRƯỜNG ===")
+    logger.info("=== BẮT ĐẦU THỰC NGHIỆM CÁCH 2: ĐỐI SÁNH TOÀN HỆ THỐNG TRÊN VIDEO CÔNG TRƯỜNG ===")
     videos_dir = PROJECT_ROOT / "data" / "videos"
-    video_files = sorted(videos_dir.glob("*.mp4"))
+    if all_videos:
+        video_files = sorted(videos_dir.glob("*.mp4"))
+    else:
+        video_files = [videos_dir / name for name in CURATED_BENCHMARK_VIDEOS if (videos_dir / name).exists()]
+        if not video_files:
+            video_files = sorted(videos_dir.glob("*.mp4"))
 
     ppe_model = YOLO(str(PROJECT_ROOT / "weights" / "best.pt"))
     pose_model = YOLO(str(PROJECT_ROOT / "yolo11n-pose.pt"))
+    world_path = PROJECT_ROOT / "yolov8s-worldv2.pt"
 
     assoc_engine = WorkerAssociationEngine(
         ppe_model_path=str(PROJECT_ROOT / "weights" / "best.pt"),
         base_model_path=str(PROJECT_ROOT / "yolo11s.pt"),
-        world_model_path=str(PROJECT_ROOT / "yolov8s-worldv2.pt"),
-        enable_world_detector=True,
+        world_model_path=str(world_path),
+        machinery_model_path=str(PROJECT_ROOT / "weights" / "machinery_best.pt"),
+        enable_world_detector=world_path.exists(),
         device=device,
         conf_threshold=0.25,
     )
@@ -559,12 +611,29 @@ def run_video_system_benchmark(device: str) -> Dict[str, Any]:
             "p3_time_s": 0.0,
         }
 
+        total_vid_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 0
+        if max_frames_per_video is not None and max_frames_per_video > 0:
+            total_vid_frames = min(total_vid_frames, max_frames_per_video) if total_vid_frames else max_frames_per_video
+
         frame_idx = 0
         while True:
+            if max_frames_per_video is not None and frame_idx >= max_frames_per_video:
+                break
             ret, frame = cap.read()
             if not ret:
                 break
             frame_idx += 1
+            if frame_idx == 1 or frame_idx % 100 == 0 or (total_vid_frames and frame_idx == total_vid_frames):
+                logger.info(
+                    "  -> [%s] Frame %d/%s | P1 alerts=%d | P2 alerts=%d | P3 alerts=%d (workers=%d)",
+                    v_name,
+                    frame_idx,
+                    total_vid_frames or "?",
+                    v_metrics["p1_alerts"],
+                    v_metrics["p2_alerts"],
+                    v_metrics["p3_alerts"],
+                    v_metrics["p3_workers"],
+                )
             sim_ts = frame_idx / fps_video
             v_metrics["frames"] += 1
 
@@ -735,15 +804,150 @@ def run_video_system_benchmark(device: str) -> Dict[str, Any]:
     return {"per_video": per_video_results, "totals": totals}
 
 
+def print_benchmark_tables(data: Dict[str, Any]) -> None:
+    """In bảng tổng hợp kết quả thực nghiệm dễ đọc trực tiếp ra màn hình Terminal.
+
+    Args:
+        data: Từ điển kết quả benchmark đầy đủ (1A, 1B, Cách 2).
+    """
+    sep = "=" * 96
+    print(f"\n{sep}")
+    print(f" BÁO CÁO KẾT QUẢ THỰC NGHIỆM ĐỐI SÁNH — THIẾT BỊ: {data.get('hardware', 'N/A')}")
+    print(sep)
+
+    # 1. Bảng 1A: Detector Benchmark
+    m1a = data.get("method_1a_detector_benchmark") or {}
+    if m1a:
+        print("\n[1A] ĐỐI SÁNH CẤP ĐỘ DETECTOR TRÊN TẬP TEST (517 ẢNH):")
+        print(f"  {'Mô hình':<22} | {'Core mAP@50':>11} | {'All mAP@50':>10} | {'Recall (10 lớp)':>15} | {'F1-Score':>9} | {'Tốc độ':>16}")
+        print("  " + "-" * 92)
+        for name, row in m1a.items():
+            print(
+                f"  {name:<22} | "
+                f"{row.get('core_ppe_mAP50', 0) * 100:>10.2f}% | "
+                f"{row.get('overall_mAP50', 0) * 100:>9.2f}% | "
+                f"{row.get('overall_recall', 0) * 100:>14.2f}% | "
+                f"{row.get('overall_f1', 0) * 100:>8.2f}% | "
+                f"{row.get('inference_ms', 0):>5.2f}ms ({row.get('inference_fps', 0):.1f} FPS)"
+            )
+
+    # 2. Bảng 1B: 3 Hệ thống trên Tập ảnh Test
+    m1b = (data.get("method_1b_testset_system_comparison") or {}).get("methods") or {}
+    if m1b:
+        num_imgs = data.get("method_1b_testset_system_comparison", {}).get("num_test_images", 517)
+        print(f"\n[1B] ĐỐI SÁNH 3 PHƯƠNG ÁN NHẬN THỨC PPE TRÊN TẬP TEST ({num_imgs} ẢNH):")
+        print(f"  {'Phương án':<25} | {'Precision':>9} | {'Recall':>8} | {'F1-Score':>9} | {'Accuracy':>9} | {'Báo nhầm':>8} | {'FPS':>8}")
+        print("  " + "-" * 90)
+        for name, row in m1b.items():
+            print(
+                f"  {name:<25} | "
+                f"{row.get('macro_precision', 0) * 100:>8.2f}% | "
+                f"{row.get('macro_recall', 0) * 100:>7.2f}% | "
+                f"{row.get('macro_f1', 0) * 100:>8.2f}% | "
+                f"{row.get('macro_accuracy', 0) * 100:>8.2f}% | "
+                f"{row.get('false_alarm_frames_on_violations', 0):>8d} | "
+                f"{row.get('fps', 0):>7.1f}"
+            )
+
+    # 3. Bảng Cách 2: 3 Pipeline trên Video CCTV công trường thực tế
+    m2 = (data.get("method_2_real_videos_system_comparison") or {}).get("totals") or {}
+    if m2:
+        p1 = m2.get("Pipeline1_FrameByFrame", {})
+        p3 = m2.get("Pipeline3_AISafetyMonitor_Ours", {})
+        frames_cnt = p3.get("frames") or p1.get("frames") or 0
+        print(f"\n[CÁCH 2] ĐỐI SÁNH 3 PIPELINE TRÊN VIDEO CÔNG TRƯỜNG THỰC TẾ ({frames_cnt} KHUNG HÌNH):")
+        print(
+            f"  {'Hệ thống Pipeline':<32} | {'Lượt Worker':>11} | {'Lượt PPE':>9} | "
+            f"{'Cảnh báo':>9} | {'Nhấp nháy':>9} | {'Ngữ cảnh':>8} | {'FPS TB':>7}"
+        )
+        print("  " + "-" * 94)
+        for name, row in m2.items():
+            w_cnt = str(row["worker_detections"]) if "worker_detections" in row else "N/A"
+            print(
+                f"  {name:<32} | "
+                f"{w_cnt:>11} | "
+                f"{row.get('ppe_detections', 0):>9d} | "
+                f"{row.get('alerts_triggered', 0):>9d} | "
+                f"{row.get('flicker_events', 0):>9d} | "
+                f"{row.get('context_hazards', 0):>8d} | "
+                f"{row.get('avg_fps', 0):>6.1f}"
+            )
+        p1_alerts = p1.get("alerts_triggered", 0)
+        p3_alerts = p3.get("alerts_triggered", 0)
+        raw_flk = p3.get("raw_flicker_events_no_hysteresis", 0)
+        flk = p3.get("flicker_events", 0)
+        if p1_alerts > 0:
+            spam_red = (1.0 - p3_alerts / p1_alerts) * 100.0
+            print(f"\n  => Giảm bão cảnh báo trùng lặp (P3 so với P1): -{spam_red:.1f}% ({p1_alerts} -> {p3_alerts} cảnh báo)")
+        if raw_flk > 0:
+            flk_red = (1.0 - flk / raw_flk) * 100.0
+            print(f"  => Giảm nhấp nháy nhãn nhờ Hysteresis 5 khung: -{flk_red:.1f}% ({raw_flk} -> {flk} lần)")
+
+    print(f"{sep}\n")
+
+
 def main() -> None:
-    """Chạy toàn bộ benchmark Cách 1 & Cách 2 và lưu kết quả JSON."""
+    """Chạy benchmark đối sánh (hoặc hiển thị ngay bảng kết quả đã lưu) ra màn hình Terminal."""
+    parser = argparse.ArgumentParser(
+        description="Thực nghiệm đối sánh mô hình & toàn hệ thống AI Safety Monitor."
+    )
+    parser.add_argument(
+        "--show-saved",
+        action="store_true",
+        help="Hiển thị ngay bảng kết quả thực nghiệm đã lưu trong reports/benchmark_comparison_results.json (< 0.1s).",
+    )
+    parser.add_argument(
+        "--quick",
+        action="store_true",
+        help="Chạy kiểm chứng nhanh trên tập con (40 ảnh Test + 80 khung hình/video) để demo trực tiếp (~25 giây).",
+    )
+    parser.add_argument(
+        "--only-videos",
+        action="store_true",
+        help="Chỉ chạy đối sánh Cách 2 trên các video công trường thực tế (dùng trên máy mới không tải ppe_dataset).",
+    )
+    parser.add_argument(
+        "--all-videos",
+        action="store_true",
+        help="Chạy trên toàn bộ video .mp4 trong data/videos thay vì 5 video đối chuẩn mặc định.",
+    )
+    parser.add_argument(
+        "--output",
+        type=str,
+        default="",
+        help="Đường dẫn tệp JSON lưu kết quả (mặc định ghi vào reports/benchmark_comparison_results.json khi chạy full).",
+    )
+    args = parser.parse_args()
+
+    default_saved_path = PROJECT_ROOT / "reports" / "benchmark_comparison_results.json"
+    if args.show_saved:
+        if not default_saved_path.exists():
+            logger.error("Chưa có tệp kết quả lưu sẵn tại: %s", default_saved_path)
+            return
+        with open(default_saved_path, "r", encoding="utf-8") as f:
+            saved_data = json.load(f)
+        print_benchmark_tables(saved_data)
+        return
+
     device = "0" if torch.cuda.is_available() else "cpu"
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
     logger.info("Thiết bị thực nghiệm: %s (device=%s)", gpu_name, device)
 
-    res_1a = run_detector_level_benchmark(device=device)
-    res_1b = run_system_perception_on_testset(device=device)
-    res_2 = run_video_system_benchmark(device=device)
+    max_imgs = 40 if args.quick else None
+    max_vid_frames = 80 if args.quick else None
+
+    res_1a: Dict[str, Any] = {}
+    res_1b: Dict[str, Any] = {}
+    if not args.only_videos:
+        if not args.quick:
+            res_1a = run_detector_level_benchmark(device=device)
+        res_1b = run_system_perception_on_testset(device=device, max_images=max_imgs)
+
+    res_2 = run_video_system_benchmark(
+        device=device,
+        max_frames_per_video=max_vid_frames,
+        all_videos=args.all_videos,
+    )
 
     full_output = {
         "hardware": gpu_name,
@@ -752,12 +956,20 @@ def main() -> None:
         "method_2_real_videos_system_comparison": res_2,
     }
 
-    out_path = PROJECT_ROOT / "reports" / "benchmark_comparison_results.json"
+    print_benchmark_tables(full_output)
+
+    if args.output:
+        out_path = Path(args.output)
+    elif args.quick:
+        out_path = PROJECT_ROOT / "reports" / "benchmark_quick_preview.json"
+    else:
+        out_path = default_saved_path
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(full_output, f, indent=2, ensure_ascii=False)
 
-    logger.info("Đã lưu toàn bộ kết quả thực nghiệm tại: %s", out_path)
+    logger.info("Đã lưu kết quả thực nghiệm tại: %s", out_path)
 
 
 if __name__ == "__main__":
